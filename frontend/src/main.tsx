@@ -14,6 +14,7 @@ import CalendarPage from './pages/CalendarPage'
 import Dashboard from './pages/Dashboard'
 import ImportPage from './pages/ImportPage'
 import MetricsPage from './pages/MetricsPage'
+import OptionsPage from './pages/OptionsPage'
 import PositionsPage from './pages/PositionsPage'
 import TransactionsPage from './pages/TransactionsPage'
 
@@ -37,6 +38,7 @@ const router = createBrowserRouter([
       { path: 'transactions', element: <TransactionsPage /> },
       { path: 'calendar', element: <CalendarPage /> },
       { path: 'bonds', element: <BondsPage /> },
+      { path: 'options', element: <OptionsPage /> },
       { path: 'metrics', element: <MetricsPage /> },
       { path: 'benchmarks', element: <BenchmarksPage /> },
       { path: 'assets', element: <AssetsPage /> },

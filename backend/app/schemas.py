@@ -360,3 +360,42 @@ class HealthOut(BaseModel):
     ws_clients: int
     assets: int
     transactions: int
+
+
+# -------------------------------------------------------------------- опционы
+
+
+class OptionLegIn(BaseModel):
+    """Нога опционной позиции: акция, колл или пут."""
+
+    kind: Literal["stock", "call", "put"]
+    side: Literal["long", "short"]
+    quantity: float = Field(gt=0)
+    entry_price: float = Field(ge=0)
+    strike: float | None = Field(default=None, gt=0)
+    expiry: date | None = None
+    iv: float | None = Field(default=None, ge=0, le=5)
+    lotsize: int | None = Field(default=None, ge=1)
+    secid: str | None = None
+    name: str | None = None
+
+
+class OptionRollIn(BaseModel):
+    """Ролл одной ноги: закрыть старую и открыть такую же с новыми параметрами."""
+
+    leg_index: int = Field(ge=0)
+    new_expiry: date
+    new_strike: float = Field(gt=0)
+    new_price: float = Field(ge=0)
+    new_iv: float | None = Field(default=None, ge=0, le=5)
+    new_lotsize: int | None = Field(default=None, ge=1)
+    new_secid: str | None = None
+    close_price: float | None = Field(default=None, ge=0)
+
+
+class OptionStrategyIn(BaseModel):
+    underlying: str = Field(min_length=1)
+    spot: float = Field(gt=0)
+    legs: list[OptionLegIn] = Field(min_length=1)
+    roll: OptionRollIn | None = None
+    cash: float | None = Field(default=None, ge=0)

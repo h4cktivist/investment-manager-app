@@ -12,6 +12,12 @@ import {
   type Dashboard,
   type Metrics,
   type MonteCarlo,
+  type OptionsAssetsResponse,
+  type OptionsPortfolio,
+  type OptionsScanResponse,
+  type OptionChain,
+  type OptionStrategy,
+  type OptionStrategyInput,
   type Performance,
   type Position,
   type Summary,
@@ -219,5 +225,83 @@ export function useSyncAll() {
     mutationFn: () =>
       api.post('/sync', { with_history: true, with_schedule: true, with_benchmarks: true }),
     onSuccess: () => queryClient.invalidateQueries(),
+  })
+}
+
+// ---------------------------------------------------------------- опционы
+
+/** Сканер подразумеваемой волатильности по опционам на акции. */
+export function useOptionsScan(params: {
+  minDays: number
+  maxDays: number
+  minOi: number
+  limit?: number
+}) {
+  return useQuery({
+    queryKey: ['options-scan', params],
+    queryFn: () =>
+      api.get<OptionsScanResponse>(
+        `/options/scan${qs({
+          min_days: params.minDays,
+          max_days: params.maxDays,
+          min_oi: params.minOi,
+          limit: params.limit,
+        })}`,
+      ),
+  })
+}
+
+/** Бумаги, на которые есть опционы, и доступные серии. */
+export function useOptionsAssets() {
+  return useQuery({
+    queryKey: ['options-assets'],
+    queryFn: () => api.get<OptionsAssetsResponse>('/options/assets'),
+    staleTime: 5 * 60_000,
+  })
+}
+
+/** Цепочка страйков по бумаге и дате экспирации. */
+export function useOptionsChain(underlying: string, expiry: string) {
+  return useQuery({
+    queryKey: ['options-chain', underlying, expiry],
+    queryFn: () =>
+      api.get<OptionChain>(`/options/chain${qs({ underlying, expiry })}`),
+    enabled: Boolean(underlying && expiry),
+  })
+}
+
+/** Расчёт P/L, классификации и ролла. Ключ включает всё тело запроса. */
+export function useOptionsStrategy(body: OptionStrategyInput, enabled: boolean) {
+  const { selected, scope } = useScope()
+  return useQuery({
+    queryKey: ['options-strategy', selected, body],
+    queryFn: () => api.post<OptionStrategy>(`/options/strategy${scope}`, body),
+    enabled,
+    retry: false,
+  })
+}
+
+/** Подсказки covered call / cash-secured put по выбранным портфелям. */
+export function useOptionsPortfolio(
+  params: {
+    minDays: number
+    maxDays: number
+    limit?: number
+  },
+  enabled = true,
+) {
+  const { selected, scope } = useScope()
+  const extra = qs({
+    min_days: params.minDays,
+    max_days: params.maxDays,
+    limit: params.limit,
+  })
+  return useQuery({
+    queryKey: ['options-portfolio', selected, params],
+    queryFn: () =>
+      api.get<OptionsPortfolio>(
+        `/options/portfolio${scope}${scope ? '&' : '?'}${extra.slice(1)}`,
+      ),
+    enabled,
   })
 }

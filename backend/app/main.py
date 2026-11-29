@@ -14,6 +14,7 @@ from app.api import (
     calendar_api,
     imports,
     macro_api,
+    options_api,
     portfolios,
     sync_api,
     transactions,
@@ -116,6 +117,7 @@ for api_router in (
     macro_api.router,
     benchmarks.router,
     sync_api.router,
+    options_api.router,
 ):
     app.include_router(api_router, prefix="/api")
 

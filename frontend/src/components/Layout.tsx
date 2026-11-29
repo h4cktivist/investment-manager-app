@@ -29,6 +29,7 @@ const NAV_GROUPS = [
     label: 'Инструменты',
     items: [
       { to: '/bonds', label: 'Облигации' },
+      { to: '/options', label: 'Опционы' },
       { to: '/assets', label: 'Активы' },
       { to: '/import', label: 'Импорт' },
     ],

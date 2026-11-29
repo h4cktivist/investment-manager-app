@@ -631,3 +631,255 @@ export interface ImportPreview {
   rows: ImportPreviewRow[]
   summary: Record<string, number>
 }
+
+// ---------------------------------------------------------------- опционы
+
+export interface OptionQuoteInfo {
+  secid: string
+  bid: number | null
+  ask: number | null
+  last: number | null
+  prev_settle: number | null
+  mid: number | null
+  iv: number | null
+  open_interest: number
+  lotsize: number | null
+  premium_rub: number | null
+}
+
+export interface OptionScannerItem {
+  underlying: string
+  asset_code: string
+  spot: number
+  expiry: string
+  days: number
+  strike: number
+  atm_iv: number
+  iv_source: 'moex' | 'bs'
+  call: OptionQuoteInfo | null
+  put: OptionQuoteInfo | null
+  open_interest: number
+  call_yield: number | null
+  put_yield: number | null
+  call_premium_rub: number | null
+  put_premium_rub: number | null
+}
+
+export interface OptionsScanResponse {
+  as_of: string
+  source: string
+  risk_free_rate: number
+  items: OptionScannerItem[]
+  notes: string[]
+}
+
+export interface OptionExpiry {
+  date: string
+  days: number
+  strikes: number
+  options: number
+}
+
+export interface OptionAssetItem {
+  underlying: string
+  asset_code: string
+  spot: number
+  expiries: OptionExpiry[]
+}
+
+export interface OptionsAssetsResponse {
+  as_of: string
+  source: string
+  items: OptionAssetItem[]
+  notes: string[]
+}
+
+export interface OptionChainStrike {
+  strike: number
+  call: OptionQuoteInfo | null
+  put: OptionQuoteInfo | null
+}
+
+export interface OptionChain {
+  underlying: string
+  asset_code: string
+  spot: number
+  expiry: string
+  days: number
+  risk_free_rate: number
+  strikes: OptionChainStrike[]
+  as_of: string
+  notes: string[]
+}
+
+export interface OptionLegInput {
+  kind: 'stock' | 'call' | 'put'
+  side: 'long' | 'short'
+  quantity: number
+  entry_price: number
+  strike?: number | null
+  expiry?: string | null
+  iv?: number | null
+  lotsize?: number | null
+  secid?: string | null
+  name?: string | null
+}
+
+export interface OptionRollInput {
+  leg_index: number
+  new_expiry: string
+  new_strike: number
+  new_price: number
+  new_iv?: number | null
+  new_lotsize?: number | null
+  new_secid?: string | null
+  close_price?: number | null
+}
+
+export interface OptionStrategyInput {
+  underlying: string
+  spot: number
+  legs: OptionLegInput[]
+  cash?: number | null
+  roll?: OptionRollInput | null
+}
+
+export interface OptionLegInfo extends OptionLegInput {
+  current_price: number | null
+}
+
+export interface OptionCurve {
+  prices: number[]
+  today: number[]
+  mid: number[]
+  expiry: number[]
+  horizon_days: number
+  spot: number
+  breakevens: number[]
+}
+
+export interface OptionMetrics {
+  net_premium: number
+  option_value: number
+  pnl_at_spot: number
+  max_profit: number | null
+  max_loss: number | null
+  unbounded_profit: boolean
+  unbounded_loss: boolean
+}
+
+export interface CoveredCallInfo {
+  covered: boolean
+  shares: number
+  required_shares: number
+  covered_contracts: number
+  note: string
+}
+
+export interface CashSecuredPutInfo {
+  secured: boolean | null
+  cash: number | null
+  required_cash: number
+  shortfall: number
+  note: string
+}
+
+export interface OptionClassification {
+  name: string
+  tags: string[]
+  explanations: string[]
+  covered_call: CoveredCallInfo | null
+  cash_secured_put: CashSecuredPutInfo | null
+}
+
+export interface OptionRollResult {
+  leg_index: number
+  old: OptionLegInfo
+  new: OptionLegInfo
+  close_price: number
+  realized_pnl: number
+  net_credit: number
+  before: OptionCurve
+  after: OptionCurve
+  before_metrics: OptionMetrics
+  after_metrics: OptionMetrics
+  change: {
+    max_profit_delta: number | null
+    max_loss_delta: number | null
+    breakevens_before: number[]
+    breakevens_after: number[]
+  }
+  notes: string[]
+}
+
+export interface OptionStrategy {
+  available: boolean
+  underlying: string
+  spot: number
+  risk_free_rate: number
+  legs: OptionLegInfo[]
+  curve: OptionCurve
+  metrics: OptionMetrics
+  classification: OptionClassification
+  roll: OptionRollResult | null
+  notes: string[]
+  as_of: string
+}
+
+export interface OptionPortfolioPosition {
+  secid: string
+  name: string
+  quantity: number
+  lot_size: number
+  has_options: boolean
+  spot: number | null
+}
+
+export interface OptionCoveredCallRow {
+  underlying: string
+  name: string
+  quantity: number
+  spot: number
+  expiry: string
+  days: number
+  strike: number
+  secid: string
+  lotsize: number
+  contracts: number
+  price: number
+  premium_rub: number
+  total_premium: number
+  yield_pct: number
+  annualized_pct: number
+  iv: number | null
+  open_interest: number
+}
+
+export interface OptionCashSecuredPutRow {
+  underlying: string
+  expiry: string
+  days: number
+  strike: number
+  secid: string
+  lotsize: number
+  contracts: number
+  required_cash: number
+  price: number
+  premium_rub: number
+  total_premium: number
+  yield_pct: number
+  annualized_pct: number
+  iv: number | null
+  open_interest: number
+}
+
+export interface OptionsPortfolio {
+  available: boolean
+  reason?: string
+  cash: number
+  positions: OptionPortfolioPosition[]
+  covered_calls: OptionCoveredCallRow[]
+  cash_secured_puts: OptionCashSecuredPutRow[]
+  notes: string[]
+  as_of: string
+}

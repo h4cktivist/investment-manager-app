@@ -148,6 +148,17 @@ class MoexISS:
                     await asyncio.sleep(min(0.8 * 2**attempt, 8.0))
         raise MoexError("unreachable")
 
+    # ------------------------------------------------------------- низкий уровень
+
+    async def raw(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Произвольный GET к ISS — для рынков, у которых нет отдельного метода."""
+        return await self._get(path, params)
+
+    async def description(self, secid: str) -> dict[str, Any]:
+        """Плоский словарь DESCRIPTION по инструменту (LOTSIZE и прочее)."""
+        payload = await self._get(f"/securities/{secid}.json", {"iss.only": "description"})
+        return {row["name"]: row.get("value") for row in _rows(payload, "description")}
+
     # ------------------------------------------------------------------ поиск
 
     async def search(self, query: str, limit: int = 20) -> list[dict[str, Any]]:

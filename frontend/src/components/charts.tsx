@@ -21,6 +21,7 @@ import type {
   AllocationSlice,
   BenchmarkSeries,
   MonteCarloPoint,
+  OptionCurve,
   PerfPoint,
 } from '../lib/api'
 import { axisMoney, fmtDate, fmtMonth, num, pctRaw, rub, rubShort } from '../lib/format'
@@ -555,5 +556,138 @@ export function Sparkbar({ value, max, color }: { value: number; max: number; co
         style={{ width: `${width}%`, background: color ?? seriesColor(viz, 0) }}
       />
     </span>
+  )
+}
+
+// ------------------------------------------------------ P/L опционной позиции
+
+/** График прибыли/убытка по цене базового актива в трёх сценариях. */
+export function OptionPayoffChart({
+  curve,
+  compare,
+  height = 340,
+}: {
+  curve: OptionCurve
+  /** Кривая «после ролла» — рисуется пунктиром для сравнения. */
+  compare?: OptionCurve | null
+  height?: number
+}) {
+  const tokens = useViz()
+  const data = useMemo(
+    () =>
+      curve.prices.map((price, index) => ({
+        price,
+        today: curve.today[index],
+        mid: curve.mid[index],
+        expiry: curve.expiry[index],
+        compare: compare?.expiry[index] ?? null,
+      })),
+    [curve, compare],
+  )
+
+  if (!data.length) return <ChartEmpty />
+
+  const breakEven = curve.breakevens[0]
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <ComposedChart data={data} margin={{ ...CHART_MARGIN, left: 8 }}>
+        <CartesianGrid stroke={tokens.grid} strokeDasharray="2 4" vertical={false} />
+        <XAxis
+          dataKey="price"
+          type="number"
+          domain={['dataMin', 'dataMax']}
+          tickFormatter={(value: number) => num(value, 0)}
+          {...axisProps(tokens)}
+        />
+        <YAxis tickFormatter={axisMoney} width={64} {...axisProps(tokens)} />
+        <ReferenceLine y={0} stroke={tokens.axis} strokeWidth={1} />
+        <ReferenceLine
+          x={curve.spot}
+          stroke={tokens.muted}
+          strokeDasharray="3 3"
+          label={{ value: 'спот', fill: tokens.muted, fontSize: 10, position: 'insideTopRight' }}
+        />
+        {breakEven !== undefined && (
+          <ReferenceLine
+            x={breakEven}
+            stroke={tokens.good}
+            strokeDasharray="4 4"
+            label={{
+              value: 'безубыток',
+              fill: tokens.good,
+              fontSize: 10,
+              position: 'insideBottomRight',
+            }}
+          />
+        )}
+        <Tooltip
+          content={({ active, payload, label }) => {
+            if (!active || !payload?.length) return null
+            return (
+              <TooltipShell title={`Цена базового актива: ${rub(Number(label), 0)}`}>
+                <TooltipRow
+                  color={seriesColor(tokens, 0)}
+                  label="Экспирация"
+                  value={rub(payload.find((p) => p.dataKey === 'expiry')?.value as number)}
+                />
+                <TooltipRow
+                  color={seriesColor(tokens, 1)}
+                  label={`Через ${curve.horizon_days} дн.`}
+                  value={rub(payload.find((p) => p.dataKey === 'mid')?.value as number)}
+                />
+                <TooltipRow
+                  color={tokens.muted}
+                  label="Сейчас"
+                  value={rub(payload.find((p) => p.dataKey === 'today')?.value as number)}
+                />
+                {compare && (
+                  <TooltipRow
+                    color={tokens.warning}
+                    label="После ролла (эксп.)"
+                    value={rub(payload.find((p) => p.dataKey === 'compare')?.value as number)}
+                  />
+                )}
+              </TooltipShell>
+            )
+          }}
+        />
+        <Line
+          type="monotone"
+          dataKey="today"
+          name="Сейчас"
+          stroke={tokens.muted}
+          strokeWidth={1.5}
+          dot={false}
+          strokeDasharray="5 4"
+        />
+        <Line
+          type="monotone"
+          dataKey="mid"
+          name={`Через ${curve.horizon_days} дн.`}
+          stroke={seriesColor(tokens, 1)}
+          strokeWidth={2}
+          dot={false}
+        />
+        <Line
+          type="monotone"
+          dataKey="expiry"
+          name="Экспирация"
+          stroke={seriesColor(tokens, 0)}
+          strokeWidth={2.5}
+          dot={false}
+        />
+        {compare && (
+          <Line
+            type="monotone"
+            dataKey="compare"
+            name="После ролла (эксп.)"
+            stroke={tokens.warning}
+            strokeWidth={2}
+            strokeDasharray="6 4"
+            dot={false}
+          />
+        )}
+      </ComposedChart>
+    </ResponsiveContainer>
   )
 }
