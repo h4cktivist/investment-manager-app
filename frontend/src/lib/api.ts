@@ -132,6 +132,16 @@ export interface Position {
   income: number
   fees: number
   taxes: number
+  /** результат по цене: реализованный + текущий, без комиссий и НКД */
+  price_pnl: number
+  /** НКД, уплаченный при покупках */
+  accrued_paid: number
+  /** НКД, полученный при продажах */
+  accrued_received: number
+  /** НКД нетто: текущий − уплаченный + полученный */
+  nkd_net: number
+  /** себестоимость всех покупок с комиссиями и НКД */
+  cost_invested: number
   total_pnl: number
   day_change: number
   day_change_pct: number | null
@@ -387,6 +397,17 @@ export interface BondItem {
   next_payment_date: string | null
   next_payment_value: number | null
   unrealized_pnl: number
+  /** результат по цене: реализованный + текущий, без комиссий и НКД */
+  price_pnl: number
+  /** купоны и амортизация */
+  income: number
+  fees: number
+  /** НКД нетто: текущий − уплаченный + полученный */
+  nkd_net: number
+  /** себестоимость всех покупок с комиссиями и НКД */
+  cost_invested: number
+  total_pnl: number
+  total_pnl_pct: number | null
 }
 
 export interface BondsResponse {

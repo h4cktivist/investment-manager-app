@@ -183,7 +183,7 @@ async def strategy(body: OptionStrategyIn, db: DB, portfolio_id: PortfolioIds = 
     return result
 
 
-@router.get("/portfolio", summary="Покрытые коллы и обеспеченные путы по портфелю")
+@router.get("/portfolio", summary="Covered call и cash-secured put по портфелю")
 async def portfolio(
     db: DB,
     portfolio_id: PortfolioIds = None,

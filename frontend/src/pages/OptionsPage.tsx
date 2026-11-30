@@ -44,23 +44,23 @@ const INPUT =
   'w-full rounded-md border border-line bg-surface px-2 py-1.5 text-xs text-ink placeholder:text-muted focus:border-[var(--series-1)] focus:outline-none'
 
 const TAG_LABELS: Record<string, string> = {
-  covered_call: 'покрытый колл',
-  partially_covered_call: 'частично покрыт',
-  naked_call: 'непокрытый колл',
-  cash_secured_put: 'обеспеченный пут',
-  unsecured_put: 'пут без обеспечения',
-  short_put: 'короткий пут',
-  collar: 'коллар',
-  straddle: 'стрэддл',
-  strangle: 'стрэнгл',
-  bull_call_spread: 'бычий колл-спред',
-  bear_call_spread: 'медвежий колл-спред',
-  bull_put_spread: 'бычий пут-спред',
-  bear_put_spread: 'медвежий пут-спред',
+  covered_call: 'covered call',
+  partially_covered_call: 'partially covered call',
+  naked_call: 'naked call',
+  cash_secured_put: 'cash-secured put',
+  unsecured_put: 'unsecured put',
+  short_put: 'short put',
+  collar: 'collar',
+  straddle: 'straddle',
+  strangle: 'strangle',
+  bull_call_spread: 'bull call spread',
+  bear_call_spread: 'bear call spread',
+  bull_put_spread: 'bull put spread',
+  bear_put_spread: 'bear put spread',
   stock: 'акция',
-  long_call: 'длинный колл',
-  short_call: 'короткий колл',
-  long_put: 'длинный пут',
+  long_call: 'long call',
+  short_call: 'short call',
+  long_put: 'long put',
   combination: 'комбинация',
 }
 
@@ -86,11 +86,11 @@ function priceOf(quote: OptionQuoteInfo | null): number | null {
 }
 
 function optionLabel(kind: string): string {
-  return kind === 'call' ? 'Колл' : 'Пут'
+  return kind === 'call' ? 'call' : 'put'
 }
 
 function sideLabel(side: string): string {
-  return side === 'long' ? 'куплен' : 'продан'
+  return side === 'long' ? 'long' : 'short'
 }
 
 function moneyOrUnbounded(value: number | null, unbounded: boolean): string {
@@ -197,14 +197,14 @@ function ClassificationView({ classification }: { classification: OptionClassifi
       ))}
       {classification.covered_call && (
         <p className="text-2xs text-muted">
-          Покрытие коллов: акций {num(classification.covered_call.shares, 0)}, нужно{' '}
+          Покрытие call-опционов: акций {num(classification.covered_call.shares, 0)}, нужно{' '}
           {num(classification.covered_call.required_shares, 0)}, покрыто контрактов{' '}
           {classification.covered_call.covered_contracts}.
         </p>
       )}
       {classification.cash_secured_put && (
         <p className="text-2xs text-muted">
-          Обеспечение путов: нужно {rub(classification.cash_secured_put.required_cash, 0)},
+          Обеспечение put-опционов: нужно {rub(classification.cash_secured_put.required_cash, 0)},
           свободно {rub(classification.cash_secured_put.cash, 0)}
           {classification.cash_secured_put.secured === null
             ? ' — свободные деньги не переданы.'
@@ -301,8 +301,8 @@ function ScannerTab({ onOpen }: { onOpen: (underlying: string, expiry: string) =
                   <th className="px-3 py-2 text-right font-medium">Спот</th>
                   <th className="px-3 py-2 text-right font-medium">ATM страйк</th>
                   <th className="px-3 py-2 text-right font-medium">ATM IV</th>
-                  <th className="px-3 py-2 text-right font-medium">Колл</th>
-                  <th className="px-3 py-2 text-right font-medium">Пут</th>
+                  <th className="px-3 py-2 text-right font-medium">Call</th>
+                  <th className="px-3 py-2 text-right font-medium">Put</th>
                   <th className="px-3 py-2 text-right font-medium">Премия, ₽</th>
                   <th className="px-3 py-2 text-right font-medium">Экспирация</th>
                   <th className="px-3 py-2" />
@@ -334,7 +334,7 @@ function ScannerTab({ onOpen }: { onOpen: (underlying: string, expiry: string) =
                     <td className="tnum px-3 py-2 text-right text-ink-2">
                       {row.call_premium_rub !== null ? rub(row.call_premium_rub, 0) : '—'}
                       <div className="text-2xs text-muted">
-                        пут {row.put_premium_rub !== null ? rub(row.put_premium_rub, 0) : '—'}
+                        put {row.put_premium_rub !== null ? rub(row.put_premium_rub, 0) : '—'}
                       </div>
                     </td>
                     <td className="px-3 py-2 text-right text-ink-2">
@@ -384,9 +384,9 @@ function ChainTable({
         <thead className="sticky top-0 bg-surface">
           <tr className="border-b border-line text-left text-2xs uppercase text-muted">
             <th className="px-3 py-2 font-medium">Страйк</th>
-            <th className="px-3 py-2 text-right font-medium">Колл</th>
+            <th className="px-3 py-2 text-right font-medium">Call</th>
             <th className="px-3 py-2" />
-            <th className="px-3 py-2 text-right font-medium">Пут</th>
+            <th className="px-3 py-2 text-right font-medium">Put</th>
             <th className="px-3 py-2" />
           </tr>
         </thead>
@@ -566,7 +566,7 @@ function BuilderTab({
         {legs.length === 0 ? (
           <EmptyState
             title="Ног пока нет"
-            hint="Добавьте акцию и короткий колл для covered call либо пут для cash-secured put. Можно собрать и произвольную комбинацию."
+            hint="Добавьте акцию и short call для covered call либо short put для cash-secured put. Можно собрать и произвольную комбинацию."
           />
         ) : (
           <div className="overflow-x-auto">
@@ -889,7 +889,7 @@ function PortfolioTab() {
     true,
   )
 
-  if (isLoading) return <Spinner label="Подбираем покрытые коллы и обеспеченные путы…" />
+  if (isLoading) return <Spinner label="Подбираем covered call и cash-secured put…" />
   if (error) return <ErrorBox error={error} />
   if (!data) return null
   if (!data.available) {
@@ -907,7 +907,7 @@ function PortfolioTab() {
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-3">
-        <StatTile label="Свободные деньги" value={rub(data.cash, 0)} hint="для обеспечения путов" />
+        <StatTile label="Свободные деньги" value={rub(data.cash, 0)} hint="для обеспечения put-опционов" />
         <StatTile label="Акций в портфеле" value={num(data.positions.length, 0)} hint="под covered call" />
         <StatTile
           label="Найдено идей"
@@ -917,13 +917,13 @@ function PortfolioTab() {
       </div>
 
       <Card
-        title="Покрытые коллы"
-        subtitle="Короткий колл против акций, которые уже есть в портфеле. Доходность — премия к споту."
+        title="Covered call"
+        subtitle="Короткий call против акций, которые уже есть в портфеле. Доходность — премия к споту."
         bodyClassName={data.covered_calls.length ? 'p-0' : 'p-4'}
       >
         {data.covered_calls.length === 0 ? (
           <EmptyState
-            title="Подходящих коллов нет"
+            title="Нет подходящих covered call"
             hint="Нужны акции с опционами и достаточным открытым интересом в выбранном диапазоне дней."
           />
         ) : (
@@ -977,14 +977,14 @@ function PortfolioTab() {
       </Card>
 
       <Card
-        title="Обеспеченные путы"
-        subtitle="Короткий пут, полностью обеспеченный свободными деньгами. Контрактов — сколько влезает по деньгам."
+        title="Cash-secured put"
+        subtitle="Короткий put, полностью обеспеченный свободными деньгами. Контрактов — сколько влезает по деньгам."
         bodyClassName={data.cash_secured_puts.length ? 'p-0' : 'p-4'}
       >
         {data.cash_secured_puts.length === 0 ? (
           <EmptyState
-            title="Подходящих путов нет"
-            hint="Либо не хватает свободных денег на обеспечение, либо нет ликвидных OTM-путов."
+            title="Нет подходящих cash-secured put"
+            hint="Либо не хватает свободных денег на обеспечение, либо нет ликвидных OTM put."
           />
         ) : (
           <div className="overflow-x-auto">

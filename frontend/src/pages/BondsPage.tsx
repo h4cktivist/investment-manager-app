@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 
 import { Badge, Card, ErrorBox, Money, SegmentedControl, Spinner, StatTile, cx } from '../components/ui'
+import { PnlPercent } from '../components/PnlBreakdown'
 import { useBonds } from '../hooks/useApi'
 import type { BondItem } from '../lib/api'
 import { daysWord, fmtDate, num, pct, pctRaw, rub } from '../lib/format'
@@ -87,7 +88,12 @@ export default function BondsPage() {
                     </th>
                     <th className="px-3 py-2 text-right font-medium">Дюрация</th>
                     <th className="px-3 py-2 text-right font-medium">Погашение</th>
-                    <th className="px-3 py-2 text-right font-medium">Прибыль</th>
+                    <th
+                      className="px-3 py-2 text-right font-medium"
+                      title="С учётом купонов, амортизации и реализованной прибыли"
+                    >
+                      Прибыль с купонами
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -133,6 +139,8 @@ export default function BondsPage() {
 
 function BondRow({ bond }: { bond: BondItem }) {
   const soon = bond.days_to_maturity !== null && bond.days_to_maturity < 180
+  const currentNkd = bond.quantity * bond.accrued_interest
+  const nkdTraded = bond.nkd_net - currentNkd
   return (
     <tr className="border-b border-line/60">
       <td className="px-3 py-2">
@@ -173,7 +181,22 @@ function BondRow({ bond }: { bond: BondItem }) {
         </div>
       </td>
       <td className="px-3 py-2 text-right">
-        <Money value={bond.unrealized_pnl} render={(v) => rub(v, 0)} />
+        <div>
+          <Money value={bond.total_pnl} render={(v) => rub(v, 0)} />
+          {bond.total_pnl_pct !== null && (
+            <PnlPercent
+              secid={bond.secid}
+              percent={bond.total_pnl_pct}
+              priceChange={bond.price_pnl}
+              income={bond.income}
+              fees={bond.fees}
+              nkdNet={bond.nkd_net}
+              nkdCurrent={currentNkd}
+              nkdTraded={nkdTraded}
+              incomeHint="купоны и амортизация"
+            />
+          )}
+        </div>
         {bond.next_payment_date && (
           <div className="text-2xs text-muted">
             купон {fmtDate(bond.next_payment_date)}

@@ -140,6 +140,18 @@ class PortfolioAnalytics:
             cost_basis = pos.cost_basis
             unrealized = market_value - cost_basis
 
+            # Разбор P/L для подсказки: изменение цены отдельно от выплат,
+            # комиссий и НКД. По открытым лотам цена ещё не зафиксирована,
+            # по закрытым результат уже накоплен в pos.price_pnl.
+            open_price_pnl = (
+                sum(lot.qty * (clean_price - lot.price) for lot in pos.lots)
+                if has_price
+                else 0.0
+            )
+            price_pnl = pos.price_pnl + open_price_pnl
+            current_nkd = accrued * pos.qty
+            nkd_net = current_nkd - pos.accrued_paid + pos.accrued_received
+
             prev_norm = None
             if quote and quote.prev_close is not None:
                 prev_norm = normalize_price(asset.asset_class, f(quote.prev_close), face)
@@ -184,6 +196,11 @@ class PortfolioAnalytics:
                     "income": pos.income + pos.amortization,
                     "fees": pos.fees,
                     "taxes": pos.taxes,
+                    "price_pnl": price_pnl,
+                    "accrued_paid": pos.accrued_paid,
+                    "accrued_received": pos.accrued_received,
+                    "nkd_net": nkd_net,
+                    "cost_invested": pos.cost_invested,
                     "total_pnl": unrealized + pos.realized_pnl + pos.income + pos.amortization,
                     "day_change": day_change,
                     "day_change_pct": day_change_pct,
@@ -720,10 +737,13 @@ class PortfolioAnalytics:
             face = f(asset.face_value or asset.initial_face_value) or 1000.0
 
             accrued = f(quote.accrued_interest) if quote and quote.accrued_interest else 0.0
-            dirty = self.prices.latest(asset_id) or pos.avg_price
+            latest = self.prices.latest(asset_id)
+            has_price = latest > EPS
+            dirty = latest if has_price else pos.avg_price
             clean = dirty - accrued if dirty else 0.0
             if clean <= EPS:
                 clean = face
+                has_price = False
 
             flows = [
                 bond_math.CashFlow(
@@ -750,6 +770,18 @@ class PortfolioAnalytics:
             )
 
             market_value = pos.qty * (clean + accrued)
+            open_price_pnl = (
+                sum(lot.qty * (clean - lot.price) for lot in pos.lots) if has_price else 0.0
+            )
+            price_pnl = pos.price_pnl + open_price_pnl
+            nkd_net = accrued * pos.qty - pos.accrued_paid + pos.accrued_received
+            total_pnl = (
+                market_value
+                - pos.cost_basis
+                + pos.realized_pnl
+                + pos.income
+                + pos.amortization
+            )
             next_payment = min(
                 (row for row in by_asset.get(asset_id, []) if row.payment_date > today),
                 key=lambda r: r.payment_date,
@@ -786,6 +818,15 @@ class PortfolioAnalytics:
                     "next_payment_date": next_payment.payment_date.isoformat() if next_payment else None,
                     "next_payment_value": f(next_payment.value_per_unit) if next_payment else None,
                     "unrealized_pnl": market_value - pos.cost_basis,
+                    "price_pnl": price_pnl,
+                    "income": pos.income + pos.amortization,
+                    "fees": pos.fees,
+                    "nkd_net": nkd_net,
+                    "cost_invested": pos.cost_invested,
+                    "total_pnl": total_pnl,
+                    "total_pnl_pct": (
+                        total_pnl / pos.cost_invested if pos.cost_invested > EPS else None
+                    ),
                 }
             )
             weighted_input.append((y, market_value))

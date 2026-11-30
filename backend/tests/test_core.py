@@ -74,6 +74,24 @@ def test_fees_and_nkd_land_in_cost_basis():
     assert pos.avg_clean_price == pytest.approx(1000)
 
 
+def test_position_tracks_price_pnl_fees_and_nkd_separately():
+    ledger = replay(
+        [
+            FakeTx("BUY", "2025-01-10", price=1000, quantity=2, fee=6, accrued_interest=14),
+            FakeTx("SELL", "2025-02-10", price=1200, quantity=1, fee=2, accrued_interest=5),
+        ]
+    )
+    pos = ledger.positions[1]
+    # Вложено при покупке: 2000 + 6 комиссии + 28 НКД.
+    assert pos.cost_invested == pytest.approx(2034)
+    # Купили НКД на 28, при продаже получили 5.
+    assert pos.accrued_paid == pytest.approx(28)
+    assert pos.accrued_received == pytest.approx(5)
+    # Результат только по цене: (1200 − 1000) × 1 шт.
+    assert pos.price_pnl == pytest.approx(200)
+    assert pos.fees == pytest.approx(8)
+
+
 def test_split_multiplies_quantity_and_divides_price():
     ledger = replay(
         [

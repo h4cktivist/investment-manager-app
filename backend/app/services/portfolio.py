@@ -44,6 +44,10 @@ class Position:
     taxes: float = 0.0
     buy_turnover: float = 0.0
     sell_turnover: float = 0.0
+    price_pnl: float = 0.0        # результат по цене, без комиссий и НКД
+    accrued_paid: float = 0.0     # НКД, уплаченный при покупках
+    accrued_received: float = 0.0  # НКД, полученный при продажах
+    cost_invested: float = 0.0    # себестоимость всех покупок с комиссиями и НКД
     first_trade: date | None = None
     last_trade: date | None = None
 
@@ -155,6 +159,8 @@ def replay(transactions: list[Transaction], auto_fund: bool = True) -> LedgerRes
                     pos.qty += qty
                 pos.fees += fee
                 pos.buy_turnover += gross
+                pos.cost_invested += total_cost
+                pos.accrued_paid += nkd * qty
                 pos.first_trade = pos.first_trade or day
                 pos.last_trade = day
                 result.total_fees += fee
@@ -165,8 +171,10 @@ def replay(transactions: list[Transaction], auto_fund: bool = True) -> LedgerRes
             elif tx_type == TxType.SELL.value and pos is not None:
                 gross = amount or price * qty
                 proceeds = gross - fee + nkd * qty
-                cost_removed = _consume_fifo(pos, qty)
+                cost_removed, price_delta = _consume_fifo(pos, qty, price)
                 pos.realized_pnl += proceeds - cost_removed
+                pos.price_pnl += price_delta
+                pos.accrued_received += nkd * qty
                 pos.fees += fee
                 pos.taxes += tax
                 pos.sell_turnover += gross
@@ -297,14 +305,20 @@ def available_quantity(
     return position.qty if position is not None else 0.0
 
 
-def _consume_fifo(pos: Position, qty: float) -> float:
-    """Списывает qty бумаг по FIFO, возвращает снятую себестоимость."""
+def _consume_fifo(pos: Position, qty: float, sale_price: float) -> tuple[float, float]:
+    """Списывает qty бумаг по FIFO.
+
+    Возвращает снятую себестоимость и результат по цене: разницу между ценой
+    продажи и ценой покупки лота, без комиссий и НКД.
+    """
     remaining = qty
     cost = 0.0
+    price_pnl = 0.0
     while remaining > EPS and pos.lots:
         lot = pos.lots[0]
         take = min(lot.qty, remaining)
         cost += take * lot.unit_cost
+        price_pnl += take * (sale_price - lot.price)
         lot.qty -= take
         remaining -= take
         if lot.qty <= EPS:
@@ -313,7 +327,7 @@ def _consume_fifo(pos: Position, qty: float) -> float:
         # продажа без предшествующей покупки (например, обрезанная история)
         log.debug("продажа %s бумаг без открытых лотов по активу %s", remaining, pos.asset_id)
     pos.qty = max(pos.qty - qty, 0.0)
-    return cost
+    return cost, price_pnl
 
 
 def _reduce_basis(pos: Position, amount: float) -> None:

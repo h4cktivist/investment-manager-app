@@ -366,7 +366,7 @@ class HealthOut(BaseModel):
 
 
 class OptionLegIn(BaseModel):
-    """Нога опционной позиции: акция, колл или пут."""
+    """Нога опционной позиции: акция, call или put."""
 
     kind: Literal["stock", "call", "put"]
     side: Literal["long", "short"]

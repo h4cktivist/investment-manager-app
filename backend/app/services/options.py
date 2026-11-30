@@ -444,12 +444,12 @@ def build_scanner(
 ) -> list[ScannerRow]:
     """Ищет ближайшую ликвидную серию по каждой бумаге и считает ATM IV.
 
-    ATM IV — среднее IV колла и пута со страйком, ближайшим к споту.
+    ATM IV — среднее IV call и put со страйком, ближайшим к споту.
     Сравниваем именно ближайшие серии: так таблица отвечает на вопрос
     «где сейчас дорого продавать волатильность», а не «где она была когда-то».
 
     При ``require_consistent=True`` берём только серии, где обе ноги имеют
-    двустороннюю котировку и IV колла и пута близки. Если стороны расходятся,
+    двустороннюю котировку и IV call и put близки. Если стороны расходятся,
     котировка устарела или неликвидна. Сканер отключает эту проверку, потому
     что заменяет расчёт по спреду биржевой IV (``VOLAT``) и сам решает,
     доверять ли цене.
@@ -488,7 +488,7 @@ def build_scanner(
             if require_consistent:
                 if call_iv is None or put_iv is None:
                     continue
-                # У европейских опционов на один страйк IV колла и пута близки.
+                # У европейских опционов на один страйк IV call и put близки.
                 # Сильное расхождение — признак устаревшей или неликвидной
                 # котировки.
                 if abs(call_iv - put_iv) > 0.35 * max(call_iv, put_iv):
@@ -937,7 +937,7 @@ def _same_expiry(a: Leg, b: Leg) -> bool:
 
 
 def classify(legs: list[Leg], spot: float, cash: float | None = None) -> dict[str, Any]:
-    """Определяет покрытый колл, обеспеченный пут и простые комбинации."""
+    """Определяет covered call, cash-secured put и простые комбинации."""
     stock = [leg for leg in legs if leg.kind == "stock"]
     calls = [leg for leg in legs if leg.kind == "call"]
     puts = [leg for leg in legs if leg.kind == "put"]
@@ -982,21 +982,21 @@ def classify(legs: list[Leg], spot: float, cash: float | None = None) -> dict[st
                 "required_shares": required,
                 "covered_contracts": int(covered_contracts),
                 "note": (
-                    "Короткие коллы покрыты акциями — поставка обеспечена."
+                    "Короткие call-опционы покрыты акциями — поставка обеспечена."
                     if covered
-                    else "Акций меньше, чем нужно для покрытия коротких коллов."
+                    else "Акций меньше, чем нужно для покрытия коротких call-опционов."
                 ),
             }
             if covered:
                 add(
                     "covered_call",
-                    "Покрытый колл (covered call)",
-                    f"Короткие коллы покрыты {long_stock:g} акциями — поставка обеспечена.",
+                    "Covered call",
+                    f"Короткие call-опционы покрыты {long_stock:g} акциями — поставка обеспечена.",
                 )
             else:
                 add(
                     "partially_covered_call",
-                    "Частично покрытый колл",
+                    "Partially covered call",
                     f"Акций {long_stock:g}, для покрытия нужно {required:g} — "
                     f"не хватает {required - long_stock:g}.",
                 )
@@ -1010,8 +1010,8 @@ def classify(legs: list[Leg], spot: float, cash: float | None = None) -> dict[st
             }
             add(
                 "naked_call",
-                "Непокрытый колл (naked call)",
-                "Короткий колл не покрыт акциями: риск неограниченного роста цены.",
+                "Naked call",
+                "Короткий call-опцион не покрыт акциями: риск неограниченного роста цены.",
             )
 
     # ------------------------------------------------------ обеспеченный пут
@@ -1027,7 +1027,7 @@ def classify(legs: list[Leg], spot: float, cash: float | None = None) -> dict[st
                 "shortfall": required_cash,
                 "note": "Свободные деньги не переданы — обеспечение не проверялось.",
             }
-            add("short_put", "Короткий пут")
+            add("short_put", "Short put")
         else:
             secured = cash + EPS >= required_cash
             cash_secured_put = {
@@ -1036,21 +1036,21 @@ def classify(legs: list[Leg], spot: float, cash: float | None = None) -> dict[st
                 "required_cash": required_cash,
                 "shortfall": max(required_cash - cash, 0.0),
                 "note": (
-                    "Путы обеспечены свободными деньгами."
+                    "Put-опционы обеспечены свободными деньгами."
                     if secured
-                    else "Свободных денег меньше, чем нужно для обеспечения путов."
+                    else "Свободных денег меньше, чем нужно для обеспечения put-опционов."
                 ),
             }
             if secured:
                 add(
                     "cash_secured_put",
-                    "Обеспеченный пут (cash-secured put)",
+                    "Cash-secured put",
                     f"Для обеспечения нужно {required_cash:,.0f} ₽, свободно {cash:,.0f} ₽.",
                 )
             else:
                 add(
                     "unsecured_put",
-                    "Пут без денежного обеспечения",
+                    "Unsecured put",
                     f"Для обеспечения нужно {required_cash:,.0f} ₽, "
                     f"свободно только {cash:,.0f} ₽.",
                 )
@@ -1063,15 +1063,13 @@ def classify(legs: list[Leg], spot: float, cash: float | None = None) -> dict[st
                 long_straddle = call.side == "long" and put.side == "long"
                 short_straddle = call.side == "short" and put.side == "short"
                 if long_straddle:
-                    add("straddle", "Длинный стрэддл (long straddle)")
+                    add("straddle", "Long straddle")
                 elif short_straddle:
-                    add("straddle", "Короткий стрэддл (short straddle)")
+                    add("straddle", "Short straddle")
             elif call.side == put.side:
                 add(
                     "strangle",
-                    "Длинный стрэнгл (long strangle)"
-                    if call.side == "long"
-                    else "Короткий стрэнгл (short strangle)",
+                    "Long strangle" if call.side == "long" else "Short strangle",
                 )
 
     if len(calls) == 2 and not puts and len(stock) == 0:
@@ -1079,21 +1077,21 @@ def classify(legs: list[Leg], spot: float, cash: float | None = None) -> dict[st
         short_c = next((leg for leg in calls if leg.side == "short"), None)
         if long_c and short_c and _same_expiry(long_c, short_c) and long_c.strike and short_c.strike:
             if long_c.strike < short_c.strike:
-                add("bull_call_spread", "Бычий колл-спред (bull call spread)")
+                add("bull_call_spread", "Bull call spread")
             else:
-                add("bear_call_spread", "Медвежий колл-спред (bear call spread)")
+                add("bear_call_spread", "Bear call spread")
 
     if len(puts) == 2 and not calls and len(stock) == 0:
         long_p = next((leg for leg in puts if leg.side == "long"), None)
         short_p = next((leg for leg in puts if leg.side == "short"), None)
         if long_p and short_p and _same_expiry(long_p, short_p) and long_p.strike and short_p.strike:
             if long_p.strike > short_p.strike:
-                add("bear_put_spread", "Медвежий пут-спред (bear put spread)")
+                add("bear_put_spread", "Bear put spread")
             else:
-                add("bull_put_spread", "Бычий пут-спред (bull put spread)")
+                add("bull_put_spread", "Bull put spread")
 
     if long_stock > EPS and long_puts and short_calls:
-        add("collar", "Коллар (collar)")
+        add("collar", "Collar")
 
     if not names:
         if stock and not calls and not puts:
@@ -1101,16 +1099,12 @@ def classify(legs: list[Leg], spot: float, cash: float | None = None) -> dict[st
         elif len(calls) == 1 and not puts and not stock:
             add(
                 "long_call" if calls[0].side == "long" else "short_call",
-                "Длинный колл (long call)"
-                if calls[0].side == "long"
-                else "Короткий колл (short call)",
+                "Long call" if calls[0].side == "long" else "Short call",
             )
         elif len(puts) == 1 and not calls and not stock:
             add(
                 "long_put" if puts[0].side == "long" else "short_put",
-                "Длинный пут (long put)"
-                if puts[0].side == "long"
-                else "Короткий пут (short put)",
+                "Long put" if puts[0].side == "long" else "Short put",
             )
         else:
             add("combination", "Комбинированная опционная позиция")
@@ -1436,8 +1430,8 @@ async def portfolio_suggestions(
     secured = secured[:limit]
 
     notes = [
-        "Покрытый колл: короткий колл против акций, которые уже есть в портфеле.",
-        "Cash-secured put: короткий пут, полностью обеспеченный свободными деньгами.",
+        "Covered call: короткий call против акций, которые уже есть в портфеле.",
+        "Cash-secured put: короткий put, полностью обеспеченный свободными деньгами.",
         "Доходность — премия к цене базового актива; годовая — простая, без реинвестирования.",
         "IV в подсказках считается по середине спреда и при широком рынке бывает завышена.",
         "Это не рекомендация: учитывайте ликвидность, спред и риск исполнения.",
@@ -1445,7 +1439,7 @@ async def portfolio_suggestions(
     if not positions:
         notes.append("В портфеле нет открытых позиций по акциям.")
     if cash <= EPS:
-        notes.append("Свободных денег нет — подсказки по путам недоступны.")
+        notes.append("Свободных денег нет — подсказки по put-опционам недоступны.")
 
     return {
         "available": True,

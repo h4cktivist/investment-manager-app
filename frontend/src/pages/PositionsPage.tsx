@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 
 import { Sparkbar } from '../components/charts'
+import { PnlPercent } from '../components/PnlBreakdown'
 import {
   Badge,
   Button,
@@ -64,6 +65,7 @@ export default function PositionsPage() {
       value: rows.reduce((s, p) => s + p.market_value, 0),
       unrealized: rows.reduce((s, p) => s + p.unrealized_pnl, 0),
       total: rows.reduce((s, p) => s + p.total_pnl, 0),
+      invested: rows.reduce((s, p) => s + p.cost_invested, 0),
       day: rows.reduce((s, p) => s + p.day_change, 0),
     }),
     [rows],
@@ -149,7 +151,15 @@ export default function PositionsPage() {
                     <Money value={totals.unrealized} render={(v) => rub(v, 0)} />
                   </td>
                   <td className="px-3 py-2 text-right">
-                    <Money value={totals.total} render={(v) => rub(v, 0)} />
+                    <div>
+                      <Money value={totals.total} render={(v) => rub(v, 0)} />
+                      {totals.invested > 0 && (
+                        <span className="ml-1 text-2xs text-muted">
+                          ({totals.total > 0 ? '+' : ''}
+                          {pct(totals.total / totals.invested)})
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-3 py-2 text-right">
                     <Money value={totals.day} render={(v) => rub(v, 0)} />
@@ -187,6 +197,12 @@ function PositionRow({
   const drift = p.quantity * (liveDirty - p.last_price)
   const marketValue = p.market_value + drift
   const unrealized = p.unrealized_pnl + drift
+  const totalPnl = p.total_pnl + drift
+  const totalPnlPct = p.cost_invested > 0 ? totalPnl / p.cost_invested : null
+  const liveAccrued = live?.accrued_interest ?? p.accrued_interest
+  const priceChange = p.price_pnl + p.quantity * (price - p.clean_price)
+  const currentNkd = p.quantity * liveAccrued
+  const netNkd = p.nkd_net + p.quantity * (liveAccrued - p.accrued_interest)
 
   return (
     <tr className={cx('border-b border-line/60', !p.is_open && 'opacity-60')}>
@@ -221,7 +237,21 @@ function PositionRow({
         </div>
       </td>
       <td className="px-3 py-2 text-right">
-        <Money value={p.total_pnl + drift} render={(v) => rub(v, 0)} />
+        <div>
+          <Money value={totalPnl} render={(v) => rub(v, 0)} />
+          {totalPnlPct !== null && (
+            <PnlPercent
+              secid={p.secid}
+              percent={totalPnlPct}
+              priceChange={priceChange}
+              income={p.income}
+              fees={p.fees}
+              nkdNet={netNkd}
+              nkdCurrent={currentNkd}
+              nkdTraded={p.accrued_received - p.accrued_paid}
+            />
+          )}
+        </div>
         {p.income > 0 && (
           <div className="text-2xs text-muted">выплаты {rub(p.income, 0)}</div>
         )}

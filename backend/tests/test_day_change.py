@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.services.analytics import PortfolioAnalytics
-from app.services.portfolio import Position, PriceBook
+from app.services.portfolio import Lot, Position, PriceBook
 
 
 def _book(
@@ -195,3 +195,34 @@ def test_bond_without_accrued_in_quote_compares_clean_prices():
 
     assert row["day_change"] == pytest.approx((506.02 - 506.24) * 10)
     assert row["day_change_pct"] == pytest.approx(506.02 / 506.24 - 1.0)
+
+
+def test_position_breakdown_includes_open_lot_price_change():
+    asset = _share()
+    quote = SimpleNamespace(
+        prev_close=100.0,
+        accrued_interest=None,
+        change_pct=None,
+        updated_at=datetime(2026, 11, 20, 18, 45),
+        is_delayed=False,
+    )
+    position = Position(
+        asset_id=1,
+        qty=10,
+        lots=[Lot(qty=10, price=100.0, unit_cost=101.0, opened_at=date(2026, 1, 10))],
+        fees=10.0,
+        cost_invested=1010.0,
+    )
+    book = _book(
+        series=[(date(2026, 11, 20), 110.0)],
+        history=[(date(2026, 11, 20), 110.0, 0.0)],
+        live=110.0,
+    )
+
+    row = _analytics(asset, position, quote, book).positions()[0]
+
+    assert row["price_pnl"] == pytest.approx(100.0)
+    assert row["cost_invested"] == pytest.approx(1010.0)
+    assert row["nkd_net"] == pytest.approx(0.0)
+    # Изменение цены минус комиссии сходится с «Итого с выплатами».
+    assert row["price_pnl"] - row["fees"] + row["nkd_net"] == pytest.approx(row["total_pnl"])
