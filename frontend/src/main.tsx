@@ -13,9 +13,11 @@ import BondsPage from './pages/BondsPage'
 import CalendarPage from './pages/CalendarPage'
 import Dashboard from './pages/Dashboard'
 import ImportPage from './pages/ImportPage'
+import IfrsPage from './pages/IfrsPage'
 import MetricsPage from './pages/MetricsPage'
 import OptionsPage from './pages/OptionsPage'
 import PositionsPage from './pages/PositionsPage'
+import ResearchPage from './pages/ResearchPage'
 import TransactionsPage from './pages/TransactionsPage'
 
 const queryClient = new QueryClient({
@@ -38,8 +40,10 @@ const router = createBrowserRouter([
       { path: 'transactions', element: <TransactionsPage /> },
       { path: 'calendar', element: <CalendarPage /> },
       { path: 'bonds', element: <BondsPage /> },
+      { path: 'research', element: <ResearchPage /> },
       { path: 'options', element: <OptionsPage /> },
       { path: 'metrics', element: <MetricsPage /> },
+      { path: 'ifrs', element: <IfrsPage /> },
       { path: 'benchmarks', element: <BenchmarksPage /> },
       { path: 'assets', element: <AssetsPage /> },
       { path: 'import', element: <ImportPage /> },

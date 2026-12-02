@@ -4,6 +4,7 @@ import {
   api,
   qs,
   type Allocation,
+  type AssetResearch,
   type BookPaymentResult,
   type BondsResponse,
   type CalendarResponse,
@@ -153,6 +154,24 @@ export function useBonds() {
   return useQuery({
     queryKey: ['bonds', selected],
     queryFn: () => api.get<BondsResponse>(`/portfolio/bonds${scope}`),
+  })
+}
+
+/**
+ * Обзор любого инструмента по тикеру, названию или ISIN.
+ *
+ * Глубина истории фиксирована: страница качает три года и переключает
+ * периоды на клиенте, чтобы не перезапрашивать данные при каждом клике.
+ */
+export function useResearch(query: string) {
+  const code = query.trim()
+  return useQuery({
+    queryKey: ['research', code],
+    queryFn: () =>
+      api.get<AssetResearch>(`/assets/research${qs({ q: code, days: 1095 })}`),
+    enabled: code.length >= 1,
+    staleTime: 60_000,
+    retry: false,
   })
 }
 

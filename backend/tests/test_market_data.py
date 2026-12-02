@@ -78,6 +78,75 @@ def test_quote_for_date_returns_empty_without_data():
     assert quote["source"] is None
 
 
+class _SearchISS(MoexISS):
+    async def _get(self, path, params=None):
+        return {
+            "securities": {
+                "columns": [
+                    "secid",
+                    "shortname",
+                    "name",
+                    "isin",
+                    "is_traded",
+                    "emitent_title",
+                    "emitent_inn",
+                    "group",
+                ],
+                "data": [
+                    [
+                        "SBER",
+                        "Сбербанк",
+                        "Сбербанк ПАО",
+                        "RU0009029540",
+                        1,
+                        "ПАО Сбербанк",
+                        "7707083893",
+                        "stock_shares",
+                    ]
+                ],
+            }
+        }
+
+
+def test_moex_search_returns_issuer_name_and_inn():
+    found = asyncio.run(_SearchISS().search("SBER"))
+
+    assert found[0]["secid"] == "SBER"
+    assert found[0]["issuer"] == "ПАО Сбербанк"
+    assert found[0]["issuer_inn"] == "7707083893"
+
+
+class _NameSearchISS(MoexISS):
+    """ISS по названию отдаёт фиксинг раньше самой акции."""
+
+    async def _get(self, path, params=None):
+        return {
+            "securities": {
+                "columns": [
+                    "secid",
+                    "shortname",
+                    "name",
+                    "isin",
+                    "is_traded",
+                    "emitent_title",
+                    "emitent_inn",
+                    "group",
+                ],
+                "data": [
+                    ["FIXGAZP", "Фиксинг GAZP", "Фиксинг МосБиржи", None, 1, None, None, "stock_index_pf"],
+                    ["GAZP", "ГАЗПРОМ ао", "Газпром ПАО ао", "RU0007661625", 1, "Газпром", None, "stock_shares"],
+                    ["SIBN", "Газпромнефть", "Газпром нефть", "RU0009062467", 1, "Газпром нефть", None, "stock_shares"],
+                ],
+            }
+        }
+
+
+def test_moex_search_puts_real_instruments_before_fixings():
+    found = asyncio.run(_NameSearchISS().search("Газпром"))
+
+    assert [item["secid"] for item in found] == ["GAZP", "SIBN", "FIXGAZP"]
+
+
 def test_quote_for_date_skips_custom_assets():
     quote = asyncio.run(
         quote_for_date(_Session(None), _asset(is_custom=True), date(2025, 1, 10), iss=_Iss())

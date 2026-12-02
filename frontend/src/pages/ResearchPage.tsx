@@ -1,0 +1,457 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
+
+import { PriceHistoryChart } from '../components/charts'
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorBox,
+  Money,
+  SegmentedControl,
+  Spinner,
+  StatTile,
+} from '../components/ui'
+import { useResearch } from '../hooks/useApi'
+import type { ResearchBond, ResearchDividends, ResearchWindowReturns } from '../lib/api'
+import {
+  CLASS_LABELS,
+  PAYMENT_LABELS,
+  daysWord,
+  fmtDate,
+  num,
+  pct,
+  pctRaw,
+  rub,
+  rubShort,
+} from '../lib/format'
+
+type PeriodKey = '1M' | '3M' | '6M' | '1Y' | '3Y'
+
+const PERIODS: { value: PeriodKey; label: string; days: number }[] = [
+  { value: '1M', label: '1М', days: 30 },
+  { value: '3M', label: '3М', days: 91 },
+  { value: '6M', label: '6М', days: 182 },
+  { value: '1Y', label: '1Г', days: 365 },
+  { value: '3Y', label: '3Г', days: 1095 },
+]
+
+const RETURN_ITEMS: { key: keyof ResearchWindowReturns; label: string }[] = [
+  { key: 'week', label: '1 неделя' },
+  { key: 'month', label: '1 месяц' },
+  { key: 'quarter', label: '3 месяца' },
+  { key: 'half_year', label: '6 месяцев' },
+  { key: 'ytd', label: 'С начала года' },
+  { key: 'year', label: '1 год' },
+  { key: 'three_years', label: '3 года' },
+]
+
+const EXAMPLES = [
+  { value: 'SBER', label: 'SBER — Сбербанк' },
+  { value: 'GAZP', label: 'GAZP — Газпром' },
+  { value: 'SU26238RMFS4', label: 'SU26238RMFS4 — ОФЗ 26238' },
+]
+
+const inputClass =
+  'w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-[var(--series-1)] focus:outline-none'
+
+/**
+ * Обзор бумаги: поиск любого инструмента Мосбиржи и его параметры.
+ *
+ * Инструмент не обязан быть в портфеле — справочник и история подтягиваются
+ * с ISS. Период графика переключается на клиенте, поэтому данные качаются
+ * один раз — за три года.
+ */
+export default function ResearchPage() {
+  const [params, setParams] = useSearchParams()
+  const query = params.get('q')?.trim() ?? ''
+  const [term, setTerm] = useState(query)
+  const [period, setPeriod] = useState<PeriodKey>('1Y')
+
+  const { data, isLoading, isFetching, error } = useResearch(query)
+
+  useEffect(() => {
+    setTerm(query)
+  }, [query])
+
+  const chartPoints = useMemo(() => {
+    if (!data?.points) return []
+    const days = PERIODS.find((item) => item.value === period)?.days ?? 365
+    const cutoff = Date.now() - days * 86_400_000
+    return data.points.filter((point) => new Date(point.date).getTime() >= cutoff)
+  }, [data, period])
+
+  const search = (value: string) => {
+    const code = value.trim()
+    if (!code) return
+    setTerm(code)
+    setParams({ q: code })
+  }
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h1 className="text-lg font-semibold text-ink">Поиск активов</h1>
+        <p className="text-2xs text-muted">
+          Любой инструмент Мосбиржи по тикеру, названию или ISIN — даже если его ещё нет в
+          портфеле
+        </p>
+      </div>
+
+      <Card bodyClassName="p-3">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            search(term)
+          }}
+          className="flex flex-wrap items-center gap-2"
+        >
+          <input
+            value={term}
+            onChange={(event) => setTerm(event.target.value)}
+            placeholder="Тикер, название или ISIN — например, SBER, Газпром, RU0009029540"
+            className={inputClass}
+            style={{ minWidth: 240, flex: 1 }}
+            aria-label="Поиск инструмента"
+          />
+          <Button type="submit" variant="primary" disabled={!term.trim() || isFetching}>
+            {isFetching ? 'Ищу…' : 'Найти'}
+          </Button>
+        </form>
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <span className="text-2xs text-muted">Например:</span>
+          {EXAMPLES.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              onClick={() => search(item.value)}
+              className="rounded-full border border-line px-2 py-0.5 text-2xs text-ink-2 hover:bg-raised hover:text-ink"
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </Card>
+
+      {!query ? (
+        <Card>
+          <EmptyState
+            title="Найдите инструмент"
+            hint="Работают тикер, полное или краткое название и ISIN. Для незаведённых бумаг история и справочник берутся напрямую с Московской биржи."
+          />
+        </Card>
+      ) : isLoading ? (
+        <Spinner label="Загружаю данные с Мосбиржи…" />
+      ) : error ? (
+        <ErrorBox error={error} />
+      ) : data ? (
+        <>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-semibold text-ink">
+                  {data.short_name ?? data.name}
+                </h2>
+                <Badge tone="info">
+                  {CLASS_LABELS[data.asset_class] ?? data.asset_class}
+                </Badge>
+                {data.in_portfolio && <Badge tone="good">в портфеле</Badge>}
+                {!data.is_traded && <Badge tone="warn">не торгуется</Badge>}
+                {data.is_custom && <Badge tone="info">свой</Badge>}
+              </div>
+              <p className="mt-0.5 text-2xs text-muted">
+                {data.secid}
+                {data.isin ? ` · ISIN ${data.isin}` : ''}
+                {data.board ? ` · ${data.board}` : ''}
+                {data.lot_size > 1 ? ` · лот ${data.lot_size}` : ''}
+              </p>
+              {data.issuer && (
+                <p className="text-2xs text-muted">
+                  Эмитент: {data.issuer}
+                  {data.issuer_inn ? ` · ИНН ${data.issuer_inn}` : ''}
+                </p>
+              )}
+            </div>
+            <div className="text-right">
+              <div className="tnum text-2xl font-semibold text-ink">{rub(data.last_price)}</div>
+              <Money
+                className="text-sm font-medium"
+                value={data.change_pct}
+                render={(value) => pct(value)}
+              />
+              <div className="text-2xs text-muted">
+                {data.price_date ? `на ${fmtDate(data.price_date)}` : 'цена'}
+                {data.price_source ? ` · ${data.price_source}` : ''}
+                {data.bond?.clean_price_pct !== null && data.bond?.clean_price_pct !== undefined
+                  ? ` · ${num(data.bond.clean_price_pct, 2)} % от номинала`
+                  : ''}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <StatTile
+              label="Волатильность"
+              value={pct(data.stats.volatility)}
+              hint="годовая, по дневным доходностям"
+            />
+            <StatTile
+              label="Максимальная просадка"
+              value={pct(data.stats.max_drawdown)}
+              hint="от пика до дна за период"
+            />
+            <StatTile
+              label="52 недели"
+              value={`${num(data.stats.low_52w, 2)} – ${num(data.stats.high_52w, 2)}`}
+              hint="минимум и максимум"
+            />
+            <StatTile
+              label="Средний оборот"
+              value={rubShort(data.stats.avg_turnover)}
+              hint="в день за период"
+            />
+          </div>
+
+          <Card
+            title="Динамика цены"
+            subtitle={
+              data.stats.start && data.stats.end
+                ? `История: ${fmtDate(data.stats.start)} – ${fmtDate(data.stats.end)} · ${data.stats.observations} торговых дней`
+                : 'Дневные цены закрытия'
+            }
+            actions={
+              <SegmentedControl
+                size="xs"
+                value={period}
+                onChange={setPeriod}
+                options={PERIODS.map((item) => ({ value: item.value, label: item.label }))}
+              />
+            }
+          >
+            <PriceHistoryChart points={chartPoints} bond={data.asset_class === 'BOND'} />
+          </Card>
+
+          <Card title="Доходности за периоды" subtitle="Изменение цены без дивидендов и купонов">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
+              {RETURN_ITEMS.map((item) => (
+                <div key={item.key} className="rounded-md border border-line px-3 py-2">
+                  <div className="text-2xs text-muted">{item.label}</div>
+                  <div className="mt-0.5 text-sm font-semibold">
+                    <Money
+                      value={data.stats.returns[item.key]}
+                      render={(value) => pct(value)}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="mt-3 text-2xs text-muted">
+              Диапазон за период: {num(data.stats.low, 2)} – {num(data.stats.high, 2)}
+              {data.stats.annual_return !== null
+                ? ` · среднегодовая доходность ${pct(data.stats.annual_return)}`
+                : ''}
+            </p>
+          </Card>
+
+          {data.bond && <BondSection bond={data.bond} />}
+
+          {data.dividends && <DividendsSection dividends={data.dividends} />}
+
+          <p className="text-2xs text-muted">
+            Цены и параметры облигаций — Московская биржа (ISS), дивиденды — Smart-Lab. Расчёты
+            носят справочный характер.
+          </p>
+        </>
+      ) : null}
+    </div>
+  )
+}
+
+function BondSection({ bond }: { bond: ResearchBond }) {
+  return (
+    <Card
+      title="Параметры облигации"
+      subtitle="Доходности годовые, считаются от грязной цены — чистая цена плюс НКД"
+    >
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatTile
+          label="Эффективная доходность"
+          value={pct(bond.effective_yield)}
+          hint="к погашению, с реинвестированием купонов"
+        />
+        <StatTile
+          label="Текущая доходность"
+          value={pct(bond.current_yield)}
+          hint="годовой купон к чистой цене"
+        />
+        <StatTile
+          label="Простая доходность"
+          value={pct(bond.simple_yield)}
+          hint="к погашению, без реинвестирования"
+        />
+        <StatTile
+          label="Дюрация Маколея"
+          value={
+            bond.macaulay_duration_years !== null
+              ? `${num(bond.macaulay_duration_years, 2)} г.`
+              : '—'
+          }
+          hint={bond.duration_days ? daysWord(bond.duration_days) : undefined}
+        />
+      </div>
+
+      <dl className="mt-4 grid gap-3 border-t border-line pt-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+        <Meta label="Чистая цена">
+          {num(bond.clean_price_pct, 2)} % · {rub(bond.clean_price)}
+        </Meta>
+        <Meta label="НКД">{rub(bond.accrued_interest)}</Meta>
+        <Meta label="Грязная цена">{rub(bond.dirty_price)}</Meta>
+        <Meta label="Номинал">{rub(bond.face_value, 0)}</Meta>
+        <Meta label="Купон">
+          {bond.coupon_rate !== null ? pctRaw(bond.coupon_rate) : '—'}
+          {bond.annual_coupon ? ` · ${rub(bond.annual_coupon)} в год` : ''}
+          {bond.coupons_per_year ? ` · ${bond.coupons_per_year} раз в год` : ''}
+        </Meta>
+        <Meta label="Погашение">
+          {bond.maturity_date ? (
+            <>
+              {fmtDate(bond.maturity_date)}
+              {bond.days_to_maturity !== null ? ` · ${daysWord(bond.days_to_maturity)}` : ''}
+            </>
+          ) : (
+            '—'
+          )}
+        </Meta>
+        <Meta label="Оферта">{bond.offer_date ? fmtDate(bond.offer_date) : '—'}</Meta>
+        <Meta label="Ближайшая выплата">
+          {bond.next_payment_date ? (
+            <>
+              {fmtDate(bond.next_payment_date)} · {rub(bond.next_payment_value)}
+            </>
+          ) : (
+            '—'
+          )}
+        </Meta>
+      </dl>
+
+      {bond.is_estimate && (
+        <p className="mt-3 text-2xs text-muted">
+          Отметка «оценка» — будущие купоны флоатера ещё не объявлены, они спрогнозированы по
+          последнему известному значению.
+        </p>
+      )}
+
+      {bond.payments.length > 0 && (
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[420px] text-xs">
+            <thead>
+              <tr className="border-b border-line text-left text-2xs uppercase text-muted">
+                <th className="py-1.5 pr-3 font-medium">Дата</th>
+                <th className="py-1.5 pr-3 font-medium">Событие</th>
+                <th className="py-1.5 text-right font-medium">Выплата</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bond.payments.map((payment, index) => (
+                <tr key={`${payment.date}-${payment.kind}-${index}`} className="border-b border-line/60">
+                  <td className="tnum py-1.5 pr-3 text-ink-2">{fmtDate(payment.date)}</td>
+                  <td className="py-1.5 pr-3">
+                    <span className="inline-flex items-center gap-1.5 text-ink">
+                      {PAYMENT_LABELS[payment.kind] ?? payment.kind}
+                      {payment.is_forecast && <Badge tone="warn">оценка</Badge>}
+                    </span>
+                  </td>
+                  <td className="tnum py-1.5 text-right font-medium text-ink">
+                    {payment.kind === 'OFFER' && !payment.value ? '—' : rub(payment.value)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-2 text-2xs text-muted">
+            Показаны ближайшие {bond.payments.length} событий. Полный график — на странице
+            «Облигации» после добавления бумаги в портфель.
+          </p>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+function DividendsSection({ dividends }: { dividends: ResearchDividends }) {
+  const now = Date.now()
+  return (
+    <Card
+      title="Дивиденды"
+      subtitle="Выплаты на одну акцию и доходность за последние 12 месяцев"
+    >
+      <div className="grid gap-3 sm:grid-cols-3">
+        <StatTile
+          label="Дивиденды за 12 месяцев"
+          value={rub(dividends.ttm)}
+          hint="сумма выплат на акцию"
+        />
+        <StatTile
+          label="Дивидендная доходность"
+          value={pct(dividends.yield_ttm)}
+          hint="TTM к текущей цене"
+        />
+        <StatTile
+          label="Последняя выплата"
+          value={rub(dividends.last_value)}
+          hint={
+            dividends.last_record_date
+              ? `отсечка ${fmtDate(dividends.last_record_date)}`
+              : undefined
+          }
+        />
+      </div>
+
+      {dividends.items.length ? (
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[360px] text-xs">
+            <thead>
+              <tr className="border-b border-line text-left text-2xs uppercase text-muted">
+                <th className="py-1.5 pr-3 font-medium">Дата отсечки</th>
+                <th className="py-1.5 text-right font-medium">На акцию</th>
+              </tr>
+            </thead>
+            <tbody>
+              {dividends.items.map((item) => {
+                const future = new Date(item.record_date).getTime() > now
+                return (
+                  <tr key={item.record_date} className="border-b border-line/60">
+                    <td className="py-1.5 pr-3">
+                      <span className="inline-flex items-center gap-1.5 text-ink-2">
+                        {fmtDate(item.record_date)}
+                        {future && <Badge tone="info">план</Badge>}
+                      </span>
+                    </td>
+                    <td className="tnum py-1.5 text-right font-medium text-ink">
+                      {rub(item.value)}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="mt-4 text-xs text-muted">
+          История выплат не найдена — возможно, эмитент не платит дивиденды или данные недоступны.
+        </p>
+      )}
+    </Card>
+  )
+}
+
+function Meta({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt className="text-2xs uppercase tracking-wide text-muted">{label}</dt>
+      <dd className="mt-0.5 text-ink">{children}</dd>
+    </div>
+  )
+}

@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     #: Пусто — certifi + официальный корневой сертификат российского УЦ.
     ssl_ca_bundle: str = ""
 
+    #: Каталог для загруженных отчётов МСФО. Относительный путь — от backend/.
+    ifrs_upload_dir: str = "data/ifrs"
+
     @property
     def cors_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

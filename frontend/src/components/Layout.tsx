@@ -16,6 +16,8 @@ const NAV_GROUPS = [
       { to: '/positions', label: 'Позиции' },
       { to: '/transactions', label: 'Сделки' },
       { to: '/calendar', label: 'Календарь' },
+      { to: '/bonds', label: 'Облигации' },
+      { to: '/assets', label: 'Активы' },
     ],
   },
   {
@@ -28,9 +30,9 @@ const NAV_GROUPS = [
   {
     label: 'Инструменты',
     items: [
-      { to: '/bonds', label: 'Облигации' },
+      { to: '/research', label: 'Поиск активов' },
       { to: '/options', label: 'Опционы' },
-      { to: '/assets', label: 'Активы' },
+      { to: '/ifrs', label: 'Отчетности' },
       { to: '/import', label: 'Импорт' },
     ],
   },

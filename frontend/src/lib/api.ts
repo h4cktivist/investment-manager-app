@@ -610,6 +610,7 @@ export interface Asset {
   start_date: string | null
   end_date: string | null
   is_active: boolean
+  issuer_id: number | null
 }
 
 export interface AssetSearchResult {
@@ -620,6 +621,130 @@ export interface AssetSearchResult {
   asset_class: string
   board: string | null
   in_portfolio: boolean
+  issuer: string | null
+  issuer_inn: string | null
+}
+
+// ------------------------------------------------------------ обзор бумаги
+
+export interface ResearchPoint {
+  date: string
+  /** Цена закрытия за единицу, валюта инструмента */
+  close: number
+  /** Для облигаций — цена в процентах от номинала */
+  close_pct: number | null
+  accrued_interest: number | null
+  volume: number | null
+}
+
+export interface ResearchWindowReturns {
+  week: number | null
+  month: number | null
+  quarter: number | null
+  half_year: number | null
+  ytd: number | null
+  year: number | null
+  three_years: number | null
+}
+
+export interface ResearchStats {
+  observations: number
+  start: string | null
+  end: string | null
+  first: number | null
+  last: number | null
+  high: number | null
+  low: number | null
+  high_52w: number | null
+  low_52w: number | null
+  /** Годовая волатильность, доля */
+  volatility: number | null
+  /** Максимальная просадка, доля */
+  max_drawdown: number | null
+  total_return: number | null
+  annual_return: number | null
+  avg_turnover: number | null
+  returns: ResearchWindowReturns
+}
+
+export interface ResearchPayment {
+  date: string
+  kind: string
+  value: number
+  is_forecast: boolean
+}
+
+export interface ResearchBond {
+  clean_price: number | null
+  clean_price_pct: number | null
+  accrued_interest: number | null
+  dirty_price: number | null
+  face_value: number | null
+  current_yield: number | null
+  simple_yield: number | null
+  effective_yield: number | null
+  macaulay_duration_years: number | null
+  duration_days: number | null
+  modified_duration: number | null
+  days_to_maturity: number | null
+  maturity_date: string | null
+  offer_date: string | null
+  coupon_rate: number | null
+  annual_coupon: number | null
+  coupons_per_year: number | null
+  coupon_period_days: number | null
+  next_payment_date: string | null
+  next_payment_value: number | null
+  total_future_cash: number | null
+  is_estimate: boolean
+  payments: ResearchPayment[]
+}
+
+export interface ResearchDividend {
+  record_date: string
+  value: number
+  currency: string | null
+}
+
+export interface ResearchDividends {
+  ttm: number | null
+  yield_ttm: number | null
+  last_value: number | null
+  last_record_date: string | null
+  items: ResearchDividend[]
+}
+
+export interface AssetResearch {
+  secid: string
+  name: string
+  short_name: string | null
+  isin: string | null
+  asset_class: string
+  currency: string
+  engine: string | null
+  market: string | null
+  board: string | null
+  lot_size: number
+  is_traded: boolean
+  is_custom: boolean
+  in_portfolio: boolean
+  asset_id: number | null
+  issuer_id: number | null
+  issuer: string | null
+  issuer_inn: string | null
+  face_value: number | null
+  coupon_rate: number | null
+  maturity_date: string | null
+  offer_date: string | null
+  last_price: number | null
+  prev_close: number | null
+  change_pct: number | null
+  price_date: string | null
+  price_source: string | null
+  stats: ResearchStats
+  bond: ResearchBond | null
+  dividends: ResearchDividends | null
+  points: ResearchPoint[]
 }
 
 export interface ImportPreviewRow {
@@ -903,4 +1028,75 @@ export interface OptionsPortfolio {
   cash_secured_puts: OptionCashSecuredPutRow[]
   notes: string[]
   as_of: string
+}
+
+// --------------------------------------------------------------------- МСФО
+
+export type IfrsPeriodType = 'YEAR' | 'H1' | '9M' | 'Q1'
+
+export interface IfrsAssetRef {
+  id: number
+  secid: string
+  name: string
+  short_name: string | null
+  asset_class: string
+}
+
+export interface IfrsIssuer {
+  id: number
+  name: string
+  inn: string | null
+  note: string | null
+  reports_count: number
+  assets: IfrsAssetRef[]
+}
+
+export interface IfrsFigure {
+  id: number | null
+  metric: string
+  section: string
+  title: string
+  value: number
+  raw_value: string | null
+  raw_label: string | null
+  is_derived: boolean
+}
+
+export interface IfrsReport {
+  id: number
+  issuer_id: number
+  issuer_name: string
+  fiscal_year: number
+  period_type: IfrsPeriodType
+  period_start: string | null
+  period_end: string | null
+  currency: string
+  scale: number
+  filename: string
+  file_format: string
+  size_bytes: number
+  status: 'PARSED' | 'PARTIAL' | string
+  warnings: string[]
+  figures_count: number
+  note: string | null
+  created_at: string
+}
+
+export interface IfrsReportDetail extends IfrsReport {
+  figures: IfrsFigure[]
+}
+
+export interface IfrsMetric {
+  code: string
+  section: string
+  section_title: string
+  title: string
+}
+
+export interface IfrsSeriesPoint {
+  report_id: number
+  fiscal_year: number
+  period_type: IfrsPeriodType
+  period_end: string | null
+  value: number
 }

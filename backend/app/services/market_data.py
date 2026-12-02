@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enums import AssetClass, PaymentKind
 from app.models import Asset, Benchmark, BenchmarkPrice, PaymentSchedule, PriceHistory, Transaction
+from app.services.dividends import fetch_dividends
 from app.services.moex import MoexError, MoexISS, normalize_price
 
 log = logging.getLogger(__name__)
@@ -341,11 +342,14 @@ async def sync_payment_schedule(session: AsyncSession, asset: Asset, iss: MoexIS
             )
 
     elif asset.asset_class in (AssetClass.SHARE.value, AssetClass.ETF.value):
-        try:
-            divs = await iss.dividends(asset.secid)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("dividends(%s): %s", asset.secid, exc)
-            return 0
+        # ISS удалил роут дивидендов, поэтому основной источник — Smart-Lab
+        divs = await fetch_dividends(asset.secid)
+        if not divs:
+            try:
+                divs = await iss.dividends(asset.secid)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("dividends(%s): %s", asset.secid, exc)
+                return 0
         for d in divs:
             # ISS отдаёт дату закрытия реестра; деньги приходят обычно через 8–18 дней
             records.append(

@@ -13,3 +13,5 @@ build/
 .idea/
 .vscode/
 .claude/
+# загруженные отчёты МСФО
+backend/data/

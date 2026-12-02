@@ -7,14 +7,16 @@ from sqlalchemy import func, select
 
 from app.api.deps import DB, not_found
 from app.enums import AssetClass, PaymentKind, PayoutFrequency
-from app.models import Asset, PaymentSchedule, PriceHistory, Quote, Transaction
+from app.models import Asset, IfrsIssuer, PaymentSchedule, PriceHistory, Quote, Transaction
 from app.schemas import (
     AssetOut,
     AssetQuoteOut,
+    AssetResearchOut,
     AssetSearchResult,
     AssetUpdate,
     CustomAssetCreate,
 )
+from app.services import research
 from app.services.market_data import (
     apply_iss_reference,
     is_unresolved,
@@ -58,6 +60,8 @@ async def search_assets(db: DB, q: str = Query(min_length=2), limit: int = 20):
             asset_class=item.get("asset_class") or "SHARE",
             board=item.get("board"),
             in_portfolio=item["secid"] in known,
+            issuer=item.get("issuer"),
+            issuer_inn=item.get("issuer_inn"),
         )
         for item in found
         if item.get("secid")
@@ -158,6 +162,77 @@ async def create_custom_asset(payload: CustomAssetCreate, db: DB):
     return asset
 
 
+@router.get("/research", response_model=AssetResearchOut, summary="Обзор любого инструмента")
+async def asset_research(
+    db: DB,
+    q: str = Query(min_length=1, description="Тикер, название или ISIN"),
+    days: int = Query(1095, ge=30, le=3650, description="Глубина истории в днях"),
+):
+    """Карточка, история, риск и выплаты по бумаге.
+
+    Инструмент не обязан быть в базе: для незнакомых бумаг справочник и
+    история берутся напрямую из ISS. Локальная история используется, только
+    если она покрывает запрошенный период.
+    """
+    async with MoexISS() as iss:
+        try:
+            asset, meta = await research.resolve_instrument(db, q, iss)
+        except research.InstrumentNotFound:
+            raise not_found("Инструмент")
+
+        quote = await quote_for_date(db, asset, date.today(), iss=iss)
+        points = await research.load_price_points(db, asset, iss, days)
+        stats = research.compute_stats(points, date.today())
+
+        last_point = points[-1] if points else None
+        last_price = quote.get("price") or (last_point["close"] if last_point else None)
+        prev_close = None
+        if last_point is not None:
+            if last_price is not None and abs(last_price - last_point["close"]) > 1e-9:
+                prev_close = last_point["close"]
+            elif len(points) >= 2:
+                prev_close = points[-2]["close"]
+        change_pct = (
+            last_price / prev_close - 1.0 if last_price and prev_close else None
+        )
+
+        bond = await research.build_bond_section(db, asset, quote, last_price, iss)
+        dividends = await research.build_dividends(asset, last_price, iss)
+
+    return AssetResearchOut(
+        secid=asset.secid,
+        name=asset.name,
+        short_name=asset.short_name,
+        isin=asset.isin,
+        asset_class=asset.asset_class,
+        currency=asset.currency or "RUB",
+        engine=asset.engine,
+        market=asset.market,
+        board=asset.board,
+        lot_size=asset.lot_size or 1,
+        is_traded=asset.is_active,
+        is_custom=asset.is_custom,
+        in_portfolio=bool(meta.get("in_portfolio")),
+        asset_id=meta.get("asset_id") or None,
+        issuer_id=getattr(asset, "issuer_id", None),
+        issuer=meta.get("issuer"),
+        issuer_inn=meta.get("issuer_inn"),
+        face_value=float(asset.face_value) if asset.face_value else None,
+        coupon_rate=float(asset.coupon_rate) if asset.coupon_rate else None,
+        maturity_date=asset.maturity_date,
+        offer_date=asset.offer_date,
+        last_price=last_price,
+        prev_close=prev_close,
+        change_pct=change_pct,
+        price_date=quote.get("as_of") or (last_point["date"] if last_point else None),
+        price_source=quote.get("source"),
+        stats=stats,
+        bond=bond,
+        dividends=dividends,
+        points=points,
+    )
+
+
 @router.get("/{asset_id}", response_model=AssetOut, summary="Карточка инструмента")
 async def get_asset(asset_id: int, db: DB):
     asset = await db.get(Asset, asset_id)
@@ -172,6 +247,8 @@ async def update_asset(asset_id: int, payload: AssetUpdate, db: DB):
     if asset is None:
         raise not_found("Актив")
     data = payload.model_dump(exclude_unset=True)
+    if data.get("issuer_id") is not None and await db.get(IfrsIssuer, data["issuer_id"]) is None:
+        raise not_found("Эмитент")
     if "payout_frequency" in data and data["payout_frequency"] is not None:
         data["payout_frequency"] = PayoutFrequency(data["payout_frequency"]).value
     for key, value in data.items():

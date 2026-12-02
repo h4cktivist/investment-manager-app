@@ -23,6 +23,7 @@ import type {
   MonteCarloPoint,
   OptionCurve,
   PerfPoint,
+  ResearchPoint,
 } from '../lib/api'
 import { axisMoney, fmtDate, fmtMonth, num, pctRaw, rub, rubShort } from '../lib/format'
 import { CHART_MARGIN, axisProps, seriesColor, useViz } from '../lib/viz'
@@ -534,6 +535,106 @@ export function MonthlyBars({
           ]}
         />
       )}
+    </>
+  )
+}
+
+// ------------------------------------------------------- цена инструмента
+
+/**
+ * График цены закрытия за выбранный период.
+ *
+ * Линия окрашивается по итогу периода: рост — зелёный, падение — красный.
+ * Для облигаций в подсказке дополнительно показывается цена в процентах
+ * от номинала.
+ */
+export function PriceHistoryChart({
+  points,
+  bond = false,
+  height = 320,
+}: {
+  points: ResearchPoint[]
+  bond?: boolean
+  height?: number
+}) {
+  const viz = useViz()
+
+  const data = useMemo(
+    () => points.map((point) => ({ ...point, ts: new Date(point.date).getTime() })),
+    [points],
+  )
+  if (!data.length) return <ChartEmpty label="Нет истории цен за выбранный период" />
+
+  const first = data[0].close
+  const last = data[data.length - 1].close
+  const color = last >= first ? viz.good : viz.bad
+
+  return (
+    <>
+      <ResponsiveContainer width="100%" height={height}>
+        <AreaChart data={data} margin={CHART_MARGIN}>
+          <defs>
+            <linearGradient id="priceFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={color} stopOpacity={0.25} />
+              <stop offset="100%" stopColor={color} stopOpacity={0.02} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid stroke={viz.grid} vertical={false} />
+          <XAxis
+            dataKey="date"
+            tickFormatter={(value) => fmtDate(String(value)).slice(3)}
+            minTickGap={48}
+            {...axisProps(viz)}
+          />
+          <YAxis
+            tickFormatter={(value: number) => num(value, 2)}
+            width={58}
+            domain={['auto', 'auto']}
+            {...axisProps(viz)}
+          />
+          <Tooltip
+            cursor={{ stroke: viz.axis, strokeWidth: 1 }}
+            content={({ active, payload, label }) => {
+              if (!active || !payload?.length) return null
+              const row = payload[0].payload as ResearchPoint
+              return (
+                <TooltipShell title={fmtDate(String(label))}>
+                  <TooltipRow color={color} label="Цена закрытия" value={rub(row.close)} />
+                  {bond && row.close_pct !== null && (
+                    <TooltipRow label="В % от номинала" value={`${num(row.close_pct, 2)} %`} />
+                  )}
+                  {row.accrued_interest !== null && row.accrued_interest > 0 && (
+                    <TooltipRow label="НКД" value={rub(row.accrued_interest)} />
+                  )}
+                  {row.volume !== null && (
+                    <TooltipRow label="Оборот за день" value={rubShort(row.volume)} />
+                  )}
+                </TooltipShell>
+              )
+            }}
+          />
+          <Area
+            type="monotone"
+            dataKey="close"
+            stroke={color}
+            strokeWidth={2}
+            fill="url(#priceFill)"
+            dot={false}
+            activeDot={{ r: 4, strokeWidth: 2, stroke: viz.surface }}
+            isAnimationActive={false}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+      <LegendRow
+        items={[
+          {
+            color,
+            label: bond ? 'Цена, ₽ за бумагу' : 'Цена закрытия',
+            value: rub(last),
+          },
+          { color: viz.muted, label: 'Изменение за период', value: pctRaw((last / first - 1) * 100) },
+        ]}
+      />
     </>
   )
 }

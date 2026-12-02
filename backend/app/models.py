@@ -90,6 +90,12 @@ class Asset(TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     meta: Mapped[dict | None] = mapped_column(JSONB)
 
+    #: эмитент бумаги — связывает акцию или облигацию с отчётностью МСФО
+    issuer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("ifrs_issuers.id", ondelete="SET NULL"), index=True
+    )
+    issuer: Mapped[IfrsIssuer | None] = relationship(back_populates="assets")
+
     prices: Mapped[list[PriceHistory]] = relationship(
         back_populates="asset", cascade="all, delete-orphan", passive_deletes=True
     )
@@ -275,3 +281,79 @@ class Setting(Base):
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[dict] = mapped_column(JSONB, nullable=False)
+
+
+class IfrsIssuer(TimestampMixin, Base):
+    """Эмитент, для которого хранится отчётность по МСФО."""
+
+    __tablename__ = "ifrs_issuers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(256), nullable=False, unique=True)
+    inn: Mapped[str | None] = mapped_column(String(16))
+    note: Mapped[str | None] = mapped_column(Text)
+
+    reports: Mapped[list[IfrsReport]] = relationship(
+        back_populates="issuer", cascade="all, delete-orphan", passive_deletes=True
+    )
+    assets: Mapped[list[Asset]] = relationship(back_populates="issuer", passive_deletes=True)
+
+
+class IfrsReport(TimestampMixin, Base):
+    """Загруженный отчёт по МСФО за конкретный период."""
+
+    __tablename__ = "ifrs_reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    issuer_id: Mapped[int] = mapped_column(
+        ForeignKey("ifrs_issuers.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    fiscal_year: Mapped[int] = mapped_column(Integer, nullable=False)
+    period_type: Mapped[str] = mapped_column(String(16), nullable=False, default="YEAR")
+    period_start: Mapped[date | None] = mapped_column(Date)
+    period_end: Mapped[date | None] = mapped_column(Date)
+
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="RUB")
+    #: множитель к валюте отчёта: 1 — рубли, 1e6 — миллионы
+    scale: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=1)
+
+    filename: Mapped[str] = mapped_column(String(256), nullable=False)
+    stored_name: Mapped[str | None] = mapped_column(String(128))
+    file_format: Mapped[str] = mapped_column(String(16), nullable=False, default="pdf")
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="PARSED")
+    warnings: Mapped[list | None] = mapped_column(JSONB)
+    figures_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    issuer: Mapped[IfrsIssuer] = relationship(back_populates="reports")
+    figures: Mapped[list[IfrsFigure]] = relationship(
+        back_populates="report", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+    __table_args__ = (
+        Index("ix_ifrs_report_issuer_period", "issuer_id", "fiscal_year", "period_type"),
+    )
+
+
+class IfrsFigure(Base):
+    """Распознанный показатель отчёта; значение уже в валюте отчёта (с учётом scale)."""
+
+    __tablename__ = "ifrs_figures"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    report_id: Mapped[int] = mapped_column(
+        ForeignKey("ifrs_reports.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    metric: Mapped[str] = mapped_column(String(48), nullable=False)
+    section: Mapped[str] = mapped_column(String(24), nullable=False)
+    value: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    raw_value: Mapped[str | None] = mapped_column(String(64))
+    raw_label: Mapped[str | None] = mapped_column(String(512))
+
+    report: Mapped[IfrsReport] = relationship(back_populates="figures")
+
+    __table_args__ = (
+        UniqueConstraint("report_id", "metric", name="uq_ifrs_figure_report_metric"),
+    )

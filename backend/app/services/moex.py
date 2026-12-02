@@ -179,8 +179,15 @@ class MoexISS:
                     "board": row.get("primary_boardid"),
                     "type": row.get("type"),
                     "group": group,
+                    "issuer": row.get("emitent_title"),
+                    "issuer_inn": row.get("emitent_inn"),
+                    "emitent_id": row.get("emitent_id"),
                 }
             )
+        # ISS по запросу «Газпром» первым отдаёт фиксинг FIXGAZP, а не саму
+        # акцию. Стабильная сортировка поднимает настоящие инструменты
+        # (акции, облигации, фонды, валюта), сохраняя порядок внутри групп.
+        out.sort(key=lambda item: 0 if item["group"] in _GROUP_TO_CLASS else 1)
         return out
 
     # -------------------------------------------------------------- справочник

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 
 import { Badge, Card, ErrorBox, Money, SegmentedControl, Spinner, StatTile, cx } from '../components/ui'
+import { BondTimeline } from '../components/BondTimeline'
 import { PnlPercent } from '../components/PnlBreakdown'
 import { useBonds } from '../hooks/useApi'
 import type { BondItem } from '../lib/api'
@@ -67,6 +68,8 @@ export default function BondsPage() {
               }
             />
           </div>
+
+          <BondTimeline items={items} />
 
           <Card bodyClassName="p-0">
             <div className="overflow-x-auto">

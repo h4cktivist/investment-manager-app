@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 
 import { Badge, Button, Card, ErrorBox, SegmentedControl, Spinner, cx } from '../components/ui'
 import { api, type Asset } from '../lib/api'
@@ -141,19 +142,28 @@ export default function AssetsPage() {
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-right">
                     {!asset.is_custom && (
-                      <button
-                        onClick={() => {
-                          setSyncing(asset.id)
-                          syncOne.mutate(asset.id)
-                        }}
-                        disabled={syncing === asset.id}
-                        className={cx(
-                          'text-2xs text-[var(--series-1)] hover:underline',
-                          syncing === asset.id && 'opacity-50',
-                        )}
-                      >
-                        {syncing === asset.id ? 'обновляю…' : 'обновить'}
-                      </button>
+                      <>
+                        <Link
+                          to={`/research?q=${encodeURIComponent(asset.secid)}`}
+                          className="text-2xs text-[var(--series-1)] hover:underline"
+                        >
+                          обзор
+                        </Link>
+                        <span className="px-1.5 text-2xs text-muted">·</span>
+                        <button
+                          onClick={() => {
+                            setSyncing(asset.id)
+                            syncOne.mutate(asset.id)
+                          }}
+                          disabled={syncing === asset.id}
+                          className={cx(
+                            'text-2xs text-[var(--series-1)] hover:underline',
+                            syncing === asset.id && 'opacity-50',
+                          )}
+                        >
+                          {syncing === asset.id ? 'обновляю…' : 'обновить'}
+                        </button>
+                      </>
                     )}
                   </td>
                 </tr>

@@ -81,6 +81,7 @@ class AssetOut(ORMModel):
     start_date: date | None
     end_date: date | None
     is_active: bool
+    issuer_id: int | None = None
 
 
 class CustomAssetCreate(BaseModel):
@@ -118,6 +119,7 @@ class AssetUpdate(BaseModel):
     coupon_rate: float | None = None
     maturity_date: date | None = None
     is_active: bool | None = None
+    issuer_id: int | None = None
 
 
 class AssetSearchResult(BaseModel):
@@ -128,6 +130,8 @@ class AssetSearchResult(BaseModel):
     asset_class: str
     board: str | None
     in_portfolio: bool = False
+    issuer: str | None = None
+    issuer_inn: str | None = None
 
 
 class AssetQuoteOut(BaseModel):
@@ -139,6 +143,124 @@ class AssetQuoteOut(BaseModel):
     accrued_interest: float | None = Field(default=None, description="НКД за единицу, рубли")
     as_of: date | None = None
     source: str | None = None
+
+
+class ResearchPoint(BaseModel):
+    date: date
+    close: float = Field(description="Цена закрытия за единицу, валюта инструмента")
+    close_pct: float | None = Field(
+        default=None, description="Для облигаций — цена в процентах от номинала"
+    )
+    accrued_interest: float | None = None
+    volume: float | None = Field(default=None, description="Оборот за день, валюта инструмента")
+
+
+class ResearchWindowReturns(BaseModel):
+    week: float | None = None
+    month: float | None = None
+    quarter: float | None = None
+    half_year: float | None = None
+    ytd: float | None = None
+    year: float | None = None
+    three_years: float | None = None
+
+
+class ResearchStats(BaseModel):
+    observations: int = 0
+    start: date | None = None
+    end: date | None = None
+    first: float | None = None
+    last: float | None = None
+    high: float | None = None
+    low: float | None = None
+    high_52w: float | None = None
+    low_52w: float | None = None
+    volatility: float | None = Field(default=None, description="Годовая волатильность, доля")
+    max_drawdown: float | None = Field(default=None, description="Максимальная просадка, доля")
+    total_return: float | None = None
+    annual_return: float | None = None
+    avg_turnover: float | None = None
+    returns: ResearchWindowReturns = Field(default_factory=ResearchWindowReturns)
+
+
+class ResearchPayment(BaseModel):
+    date: date
+    kind: str
+    value: float
+    is_forecast: bool = False
+
+
+class ResearchBond(BaseModel):
+    clean_price: float | None = None
+    clean_price_pct: float | None = None
+    accrued_interest: float | None = None
+    dirty_price: float | None = None
+    face_value: float | None = None
+    current_yield: float | None = None
+    simple_yield: float | None = None
+    effective_yield: float | None = None
+    macaulay_duration_years: float | None = None
+    duration_days: int | None = None
+    modified_duration: float | None = None
+    days_to_maturity: int | None = None
+    maturity_date: date | None = None
+    offer_date: date | None = None
+    coupon_rate: float | None = None
+    annual_coupon: float | None = None
+    coupons_per_year: int | None = None
+    coupon_period_days: int | None = None
+    next_payment_date: date | None = None
+    next_payment_value: float | None = None
+    total_future_cash: float | None = None
+    is_estimate: bool = False
+    payments: list[ResearchPayment] = Field(default_factory=list)
+
+
+class ResearchDividend(BaseModel):
+    record_date: date
+    value: float
+    currency: str | None = None
+
+
+class ResearchDividends(BaseModel):
+    ttm: float | None = None
+    yield_ttm: float | None = None
+    last_value: float | None = None
+    last_record_date: date | None = None
+    items: list[ResearchDividend] = Field(default_factory=list)
+
+
+class AssetResearchOut(BaseModel):
+    secid: str
+    name: str
+    short_name: str | None = None
+    isin: str | None = None
+    asset_class: str
+    currency: str = "RUB"
+    engine: str | None = None
+    market: str | None = None
+    board: str | None = None
+    lot_size: int = 1
+    is_traded: bool = True
+    is_custom: bool = False
+    in_portfolio: bool = False
+    asset_id: int | None = None
+    issuer_id: int | None = None
+    issuer: str | None = None
+    issuer_inn: str | None = None
+    face_value: float | None = None
+    coupon_rate: float | None = None
+    maturity_date: date | None = None
+    offer_date: date | None = None
+    last_price: float | None = None
+    prev_close: float | None = None
+    change_pct: float | None = None
+    price_date: date | None = None
+    price_source: str | None = None
+    stats: ResearchStats = Field(default_factory=ResearchStats)
+    bond: ResearchBond | None = None
+    dividends: ResearchDividends | None = None
+    points: list[ResearchPoint] = Field(default_factory=list)
 
 
 # ------------------------------------------------------------------- сделки
@@ -399,3 +521,100 @@ class OptionStrategyIn(BaseModel):
     legs: list[OptionLegIn] = Field(min_length=1)
     roll: OptionRollIn | None = None
     cash: float | None = Field(default=None, ge=0)
+
+
+# --------------------------------------------------------------------- МСФО
+
+
+class IfrsIssuerBase(BaseModel):
+    name: str = Field(min_length=1, max_length=256)
+    inn: str | None = Field(default=None, max_length=16)
+    note: str | None = None
+
+
+class IfrsIssuerCreate(IfrsIssuerBase):
+    #: тикеры акций и облигаций эмитента; отсутствующие в базе заводятся по ISS
+    secids: list[str] = Field(default_factory=list)
+
+
+class IfrsIssuerUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=256)
+    inn: str | None = Field(default=None, max_length=16)
+    note: str | None = None
+
+
+class IfrsAssetLink(BaseModel):
+    secid: str = Field(min_length=1, max_length=64)
+
+    @field_validator("secid")
+    @classmethod
+    def upper(cls, v: str) -> str:
+        return v.strip().upper()
+
+
+class IfrsAssetRef(BaseModel):
+    id: int
+    secid: str
+    name: str
+    short_name: str | None = None
+    asset_class: str
+
+
+class IfrsIssuerOut(IfrsIssuerBase):
+    id: int
+    reports_count: int = 0
+    assets: list[IfrsAssetRef] = Field(default_factory=list)
+
+
+class IfrsFigureOut(BaseModel):
+    id: int | None = None
+    metric: str
+    section: str
+    title: str
+    value: float
+    raw_value: str | None = None
+    raw_label: str | None = None
+    is_derived: bool = False
+
+
+class IfrsReportOut(BaseModel):
+    id: int
+    issuer_id: int
+    issuer_name: str
+    fiscal_year: int
+    period_type: str
+    period_start: date | None = None
+    period_end: date | None = None
+    currency: str
+    scale: float
+    filename: str
+    file_format: str
+    size_bytes: int
+    status: str
+    warnings: list[str] = Field(default_factory=list)
+    figures_count: int
+    note: str | None = None
+    created_at: datetime
+
+
+class IfrsReportDetail(IfrsReportOut):
+    figures: list[IfrsFigureOut] = Field(default_factory=list)
+
+
+class IfrsFigureUpdate(BaseModel):
+    value: float
+
+
+class IfrsMetricOut(BaseModel):
+    code: str
+    section: str
+    section_title: str
+    title: str
+
+
+class IfrsSeriesPoint(BaseModel):
+    report_id: int
+    fiscal_year: int
+    period_type: str
+    period_end: date | None = None
+    value: float
