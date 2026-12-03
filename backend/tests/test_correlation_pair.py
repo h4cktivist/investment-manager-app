@@ -67,6 +67,10 @@ def test_pair_result_for_moving_together():
     assert result["left"]["observations"] == 29
     assert result["right"]["observations"] == 29
     assert result["left"]["volatility"] > 0
+    assert len(result["series"]) == result["observations"]
+    assert result["series"][0]["date"] == days[1].isoformat()
+    assert result["series"][0]["left"] > 0
+    assert result["series"][0]["right"] > 0
 
 
 def test_pair_result_for_moving_apart():

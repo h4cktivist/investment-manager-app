@@ -1,14 +1,11 @@
-import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { useCorrelationPair } from '../hooks/useApi'
-import { api, qs, type AssetSearchResult, type CorrelationPairResult } from '../lib/api'
+import type { CorrelationPairResult } from '../lib/api'
 import { correlationStrength, fmtDate, num, pct, signedNumber } from '../lib/format'
 import { useSelection } from '../lib/store'
+import { SingleAssetPicker } from './SingleAssetPicker'
 import { ErrorBox, Spinner } from './ui'
-
-const inputClass =
-  'w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-xs text-ink placeholder:text-muted focus:border-[var(--series-1)] focus:outline-none'
 
 /**
  * Корреляция двух произвольных бумаг: не обязательно из портфеля.
@@ -25,8 +22,8 @@ export default function CorrelationPairPanel() {
   return (
     <div className="space-y-3">
       <div className="grid gap-2 sm:grid-cols-2">
-        <AssetPicker label="Первая бумага" value={left} onChange={setLeft} />
-        <AssetPicker label="Вторая бумага" value={right} onChange={setRight} />
+        <SingleAssetPicker label="Первая бумага" value={left} onChange={setLeft} />
+        <SingleAssetPicker label="Вторая бумага" value={right} onChange={setRight} />
       </div>
 
       {same ? (
@@ -49,84 +46,6 @@ export default function CorrelationPairPanel() {
         <PairResult result={query.data} />
       )}
     </div>
-  )
-}
-
-function AssetPicker({
-  label,
-  value,
-  onChange,
-}: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-}) {
-  const [term, setTerm] = useState('')
-  const [name, setName] = useState('')
-  const [open, setOpen] = useState(false)
-
-  const { data: found = [], isFetching } = useQuery({
-    queryKey: ['asset-search', term],
-    queryFn: () =>
-      api.get<AssetSearchResult[]>(`/assets/search${qs({ q: term, limit: 8 })}`),
-    enabled: term.trim().length >= 2,
-    staleTime: 300_000,
-  })
-
-  const choose = (item: AssetSearchResult) => {
-    onChange(item.secid)
-    setName(item.short_name ?? item.name ?? '')
-    setTerm('')
-    setOpen(false)
-  }
-
-  const change = (raw: string) => {
-    const next = raw.toUpperCase()
-    onChange(next)
-    setName('')
-    setTerm(raw)
-    setOpen(true)
-  }
-
-  return (
-    <label className="relative block">
-      <span className="mb-1 block text-2xs uppercase tracking-wide text-muted">{label}</span>
-      <input
-        value={value}
-        onChange={(event) => change(event.target.value)}
-        onFocus={() => setOpen(true)}
-        onBlur={() => window.setTimeout(() => setOpen(false), 150)}
-        placeholder="SBER или Сбербанк"
-        className={inputClass}
-        autoComplete="off"
-      />
-      {name && <span className="mt-0.5 block truncate text-2xs text-muted">{name}</span>}
-
-      {open && term.trim().length >= 2 && (
-        <ul className="absolute z-20 mt-1 max-h-52 w-full overflow-y-auto rounded-md border border-line bg-surface shadow-lg">
-          {found.map((item) => (
-            <li key={item.secid}>
-              <button
-                type="button"
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => choose(item)}
-                className="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-2xs hover:bg-raised"
-              >
-                <span className="min-w-0 truncate text-ink">
-                  {item.short_name ?? item.name ?? item.secid}
-                </span>
-                <span className="shrink-0 text-muted">{item.secid}</span>
-              </button>
-            </li>
-          ))}
-          {!found.length && (
-            <li className="px-2 py-1.5 text-2xs text-muted">
-              {isFetching ? 'Ищу на Мосбирже…' : 'Ничего не найдено'}
-            </li>
-          )}
-        </ul>
-      )}
-    </label>
   )
 }
 

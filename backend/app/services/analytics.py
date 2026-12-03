@@ -976,6 +976,22 @@ def _returns_on_grid(
     return out
 
 
+def _prices_on_grid(
+    prices: list[tuple[date, float]], days: list[date]
+) -> dict[date, float]:
+    """Последняя известная цена актива на каждой дате общей сетки."""
+    out: dict[date, float] = {}
+    idx = 0
+    last: float | None = None
+    for day in days:
+        while idx < len(prices) and prices[idx][0] <= day:
+            last = prices[idx][1]
+            idx += 1
+        if last is not None:
+            out[day] = last
+    return out
+
+
 def _align_benchmark(dates: list[date], prices: dict[date, float]) -> dict:
     """Протягивает котировки индекса на сетку дат портфеля и считает доходности."""
     sorted_days = sorted(prices)
@@ -1034,6 +1050,9 @@ async def portfolio_list_with_values(session: AsyncSession) -> list[dict]:
 #: для «всего времени» по бумаге вне портфеля тянуть больше двух лет тяжело
 PAIR_HISTORY_DAYS = 365 * 2
 
+#: допуск, насколько локальная история может не дотягивать до начала периода
+PAIR_COVERAGE_DAYS = 45
+
 
 def _asset_meta(asset: Asset) -> dict:
     name = asset.short_name or asset.name
@@ -1083,7 +1102,13 @@ async def _pair_series(
             for day, close in rows
             if close is not None and f(close) > EPS
         ]
-        if len(points) >= CORRELATION_MIN_RETURNS + 1:
+        # локальная история может быть короче запрошенного периода (например,
+        # за 5 лет при трёхлетнем синке) — тогда добираем недостающее с ISS
+        covered = start is None or (
+            bool(points)
+            and points[0][0] <= start + timedelta(days=PAIR_COVERAGE_DAYS)
+        )
+        if len(points) >= CORRELATION_MIN_RETURNS + 1 and covered:
             return meta, points, None
 
     if asset is None:
@@ -1203,6 +1228,18 @@ def _build_pair_result(
             "reason": "у одной из бумаг нулевая волатильность за период",
         }
 
+    left_prices = _prices_on_grid(left_points, common)
+    right_prices = _prices_on_grid(right_points, common)
+    series = [
+        {
+            "date": day.isoformat(),
+            "left": left_prices[day],
+            "right": right_prices[day],
+        }
+        for day in common
+        if day in left_prices and day in right_prices
+    ]
+
     def detail(meta: dict, series: list[tuple[date, float]]) -> dict:
         return {
             **meta,
@@ -1228,6 +1265,7 @@ def _build_pair_result(
         "covariance_annual_pct2": stats["covariance_annual"] * 10_000,
         "observations": stats["observations"],
         "min_observations": CORRELATION_MIN_RETURNS,
+        "series": series,
     }
 
 

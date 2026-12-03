@@ -20,6 +20,7 @@ import type { ReactNode } from 'react'
 import type {
   AllocationSlice,
   BenchmarkSeries,
+  CorrelationPairPoint,
   MonteCarloPoint,
   OptionCurve,
   PerfPoint,
@@ -633,6 +634,112 @@ export function PriceHistoryChart({
             value: rub(last),
           },
           { color: viz.muted, label: 'Изменение за период', value: pctRaw((last / first - 1) * 100) },
+        ]}
+      />
+    </>
+  )
+}
+
+// ------------------------------------------- сравнение двух бумаг
+
+/**
+ * Две бумаги на одном графике: изменение цены от начала общего периода, %.
+ * Ряды нормируются на первую общую дату, поэтому масштаб цен не мешает
+ * сравнению. В подсказке остаются и абсолютные цены.
+ */
+export function PairPriceChart({
+  series,
+  leftName,
+  rightName,
+  height = 320,
+}: {
+  series: CorrelationPairPoint[]
+  leftName: string
+  rightName: string
+  height?: number
+}) {
+  const viz = useViz()
+  const data = useMemo(() => {
+    if (!series.length) return []
+    const baseLeft = series[0].left
+    const baseRight = series[0].right
+    return series.map((point) => ({
+      date: point.date,
+      left: baseLeft > 0 ? (point.left / baseLeft - 1) * 100 : 0,
+      right: baseRight > 0 ? (point.right / baseRight - 1) * 100 : 0,
+      leftPrice: point.left,
+      rightPrice: point.right,
+    }))
+  }, [series])
+  if (!data.length) return <ChartEmpty label="Нет общих торговых дней за выбранный период" />
+
+  const leftColor = seriesColor(viz, 0)
+  const rightColor = seriesColor(viz, 1)
+  const last = data[data.length - 1]
+
+  return (
+    <>
+      <ResponsiveContainer width="100%" height={height}>
+        <LineChart data={data} margin={{ ...CHART_MARGIN, right: 16 }}>
+          <CartesianGrid stroke={viz.grid} vertical={false} />
+          <XAxis
+            dataKey="date"
+            tickFormatter={(value) => fmtDate(String(value)).slice(3)}
+            minTickGap={48}
+            {...axisProps(viz)}
+          />
+          <YAxis
+            tickFormatter={(value: number) => `${Math.round(value)}%`}
+            width={50}
+            domain={['auto', 'auto']}
+            {...axisProps(viz)}
+          />
+          <ReferenceLine y={0} stroke={viz.axis} strokeWidth={1} ifOverflow="extendDomain" />
+          <Tooltip
+            cursor={{ stroke: viz.axis, strokeWidth: 1 }}
+            content={({ active, payload, label }) => {
+              if (!active || !payload?.length) return null
+              const row = payload[0].payload as (typeof data)[number]
+              return (
+                <TooltipShell title={fmtDate(String(label))}>
+                  <TooltipRow
+                    color={leftColor}
+                    label={leftName}
+                    value={`${pctRaw(row.left)} · ${rub(row.leftPrice)}`}
+                  />
+                  <TooltipRow
+                    color={rightColor}
+                    label={rightName}
+                    value={`${pctRaw(row.right)} · ${rub(row.rightPrice)}`}
+                  />
+                </TooltipShell>
+              )
+            }}
+          />
+          <Line
+            type="monotone"
+            dataKey="left"
+            stroke={leftColor}
+            strokeWidth={2}
+            dot={false}
+            activeDot={{ r: 4, strokeWidth: 2, stroke: viz.surface }}
+            isAnimationActive={false}
+          />
+          <Line
+            type="monotone"
+            dataKey="right"
+            stroke={rightColor}
+            strokeWidth={2}
+            dot={false}
+            activeDot={{ r: 4, strokeWidth: 2, stroke: viz.surface }}
+            isAnimationActive={false}
+          />
+        </LineChart>
+      </ResponsiveContainer>
+      <LegendRow
+        items={[
+          { color: leftColor, label: leftName, value: pctRaw(last.left) },
+          { color: rightColor, label: rightName, value: pctRaw(last.right) },
         ]}
       />
     </>

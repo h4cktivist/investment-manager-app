@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
+import AssetCompare from '../components/AssetCompare'
 import { PriceHistoryChart } from '../components/charts'
 import {
   Badge,
@@ -28,7 +29,7 @@ import {
   rubShort,
 } from '../lib/format'
 
-type PeriodKey = '1M' | '3M' | '6M' | '1Y' | '3Y'
+type PeriodKey = '1M' | '3M' | '6M' | '1Y' | '3Y' | '5Y'
 
 const PERIODS: { value: PeriodKey; label: string; days: number }[] = [
   { value: '1M', label: '1М', days: 30 },
@@ -36,6 +37,7 @@ const PERIODS: { value: PeriodKey; label: string; days: number }[] = [
   { value: '6M', label: '6М', days: 182 },
   { value: '1Y', label: '1Г', days: 365 },
   { value: '3Y', label: '3Г', days: 1095 },
+  { value: '5Y', label: '5Л', days: 1826 },
 ]
 
 const RETURN_ITEMS: { key: keyof ResearchWindowReturns; label: string }[] = [
@@ -62,18 +64,22 @@ const inputClass =
  *
  * Инструмент не обязан быть в портфеле — справочник и история подтягиваются
  * с ISS. Период графика переключается на клиенте, поэтому данные качаются
- * один раз — за три года.
+ * один раз — за пять лет.
  */
 export default function ResearchPage() {
   const [params, setParams] = useSearchParams()
   const query = params.get('q')?.trim() ?? ''
   const [term, setTerm] = useState(query)
   const [period, setPeriod] = useState<PeriodKey>('1Y')
+  const [compareOpen, setCompareOpen] = useState(false)
+  const [compareSecid, setCompareSecid] = useState('')
 
   const { data, isLoading, isFetching, error } = useResearch(query)
 
   useEffect(() => {
     setTerm(query)
+    // новая бумага — старое сравнение к ней уже не относится
+    setCompareSecid('')
   }, [query])
 
   const chartPoints = useMemo(() => {
@@ -96,7 +102,7 @@ export default function ResearchPage() {
         <h1 className="text-lg font-semibold text-ink">Поиск активов</h1>
         <p className="text-2xs text-muted">
           Любой инструмент Мосбиржи по тикеру, названию или ISIN — даже если его ещё нет в
-          портфеле
+          портфеле. Можно сравнить с другой бумагой: две линии цен, корреляция и ковариация
         </p>
       </div>
 
@@ -222,16 +228,34 @@ export default function ResearchPage() {
                 : 'Дневные цены закрытия'
             }
             actions={
-              <SegmentedControl
-                size="xs"
-                value={period}
-                onChange={setPeriod}
-                options={PERIODS.map((item) => ({ value: item.value, label: item.label }))}
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <SegmentedControl
+                  size="xs"
+                  value={period}
+                  onChange={setPeriod}
+                  options={PERIODS.map((item) => ({ value: item.value, label: item.label }))}
+                />
+                <Button
+                  variant={compareOpen ? 'primary' : 'ghost'}
+                  onClick={() => setCompareOpen((open) => !open)}
+                >
+                  {compareOpen ? 'Скрыть сравнение' : 'Сравнить'}
+                </Button>
+              </div>
             }
           >
             <PriceHistoryChart points={chartPoints} bond={data.asset_class === 'BOND'} />
           </Card>
+
+          {compareOpen && (
+            <AssetCompare
+              baseSecid={data.secid}
+              baseName={data.short_name ?? data.name}
+              period={period}
+              value={compareSecid}
+              onChange={setCompareSecid}
+            />
+          )}
 
           <Card title="Доходности за периоды" subtitle="Изменение цены без дивидендов и купонов">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">

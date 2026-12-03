@@ -348,6 +348,14 @@ export interface CorrelationPairAsset {
   last: string | null
 }
 
+export interface CorrelationPairPoint {
+  date: string
+  /** Цена закрытия первой бумаги на общую дату */
+  left: number
+  /** Цена закрытия второй бумаги на общую дату */
+  right: number
+}
+
 export interface CorrelationPairResult {
   available: boolean
   reason?: string
@@ -366,6 +374,8 @@ export interface CorrelationPairResult {
   covariance_annual_pct2?: number
   observations?: number
   min_observations?: number
+  /** цены обеих бумаг на общей сетке дат — для графика сравнения */
+  series?: CorrelationPairPoint[]
 }
 
 export interface BondItem {

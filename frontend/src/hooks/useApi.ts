@@ -160,7 +160,7 @@ export function useBonds() {
 /**
  * Обзор любого инструмента по тикеру, названию или ISIN.
  *
- * Глубина истории фиксирована: страница качает три года и переключает
+ * Глубина истории фиксирована: страница качает пять лет и переключает
  * периоды на клиенте, чтобы не перезапрашивать данные при каждом клике.
  */
 export function useResearch(query: string) {
@@ -168,7 +168,7 @@ export function useResearch(query: string) {
   return useQuery({
     queryKey: ['research', code],
     queryFn: () =>
-      api.get<AssetResearch>(`/assets/research${qs({ q: code, days: 1095 })}`),
+      api.get<AssetResearch>(`/assets/research${qs({ q: code, days: 1830 })}`),
     enabled: code.length >= 1,
     staleTime: 60_000,
     retry: false,
