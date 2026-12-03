@@ -577,6 +577,10 @@ class PortfolioAnalytics:
             }
 
         maps = {item["asset_id"]: dict(returns[item["asset_id"]]) for item in included}
+        levels = {
+            item["asset_id"]: _prices_on_grid(prices.get(item["asset_id"], []), grid)
+            for item in included
+        }
         count = len(included)
         matrix: list[list[float | None]] = [[None] * count for _ in range(count)]
         pairs: list[dict] = []
@@ -588,9 +592,13 @@ class PortfolioAnalytics:
                 common = sorted(set(left) & set(right))
                 if len(common) < CORRELATION_MIN_RETURNS:
                     continue
+                left_levels = [levels[included[i]["asset_id"]][day] for day in common]
+                right_levels = [levels[included[j]["asset_id"]][day] for day in common]
                 stats = m.pair_statistics(
                     [left[day] for day in common],
                     [right[day] for day in common],
+                    left_levels,
+                    right_levels,
                 )
                 if stats is None:
                     continue
@@ -608,6 +616,7 @@ class PortfolioAnalytics:
                         "observations": stats["observations"],
                         "start": common[0].isoformat(),
                         "end": common[-1].isoformat(),
+                        "cointegration": stats.get("cointegration"),
                     }
                 )
 
@@ -1217,9 +1226,13 @@ def _build_pair_result(
             ),
         }
 
+    left_prices = _prices_on_grid(left_points, common)
+    right_prices = _prices_on_grid(right_points, common)
     stats = m.pair_statistics(
         [left_map[day] for day in common],
         [right_map[day] for day in common],
+        [left_prices[day] for day in common],
+        [right_prices[day] for day in common],
     )
     if stats is None:
         return {
@@ -1228,8 +1241,6 @@ def _build_pair_result(
             "reason": "у одной из бумаг нулевая волатильность за период",
         }
 
-    left_prices = _prices_on_grid(left_points, common)
-    right_prices = _prices_on_grid(right_points, common)
     series = [
         {
             "date": day.isoformat(),
@@ -1265,6 +1276,7 @@ def _build_pair_result(
         "covariance_annual_pct2": stats["covariance_annual"] * 10_000,
         "observations": stats["observations"],
         "min_observations": CORRELATION_MIN_RETURNS,
+        "cointegration": stats.get("cointegration"),
         "series": series,
     }
 

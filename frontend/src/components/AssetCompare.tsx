@@ -10,7 +10,8 @@ import { Card, ErrorBox, Spinner, StatTile } from './ui'
  *
  * Вторую бумагу ищем тем же поиском, что и в форме сделки: тикер, название
  * или ISIN. Корреляция и ковариация считаются по дневным доходностям на общей
- * сетке торговых дней, поэтому результат совпадает с матрицей корреляций.
+ * сетке торговых дней, коинтеграция — по логарифмам цен, поэтому результат
+ * совпадает с матрицей корреляций.
  */
 export default function AssetCompare({
   baseSecid,
@@ -31,7 +32,7 @@ export default function AssetCompare({
   return (
     <Card
       title="Сравнение с другой бумагой"
-      subtitle={`${baseName}: динамика цен, корреляция и ковариация на общей истории`}
+      subtitle={`${baseName}: динамика цен, корреляция, ковариация и коинтеграция`}
     >
       <div className="max-w-md">
         <SingleAssetPicker
@@ -72,6 +73,7 @@ function CompareResult({ result }: { result: CorrelationPairResult }) {
   const positive = correlation >= 0
   const leftName = left?.name ?? 'Первая бумага'
   const rightName = right?.name ?? 'Вторая бумага'
+  const coint = result.cointegration
 
   return (
     <div className="mt-4 space-y-3">
@@ -121,12 +123,59 @@ function CompareResult({ result }: { result: CorrelationPairResult }) {
               : undefined
           }
         />
+        {coint ? (
+          <>
+            <StatTile
+              label="Коинтеграция"
+              value={
+                <span
+                  style={{
+                    color: coint.is_cointegrated
+                      ? 'var(--good-text)'
+                      : 'var(--text-muted)',
+                  }}
+                >
+                  {coint.is_cointegrated ? 'Есть' : 'Нет'}
+                </span>
+              }
+              hint={
+                coint.is_cointegrated
+                  ? `значима на ${coint.confidence ?? 95} %`
+                  : coint.confidence === 90
+                    ? 'значима только на 10 %'
+                    : 'порог 5 % не пройден'
+              }
+            />
+            <StatTile
+              label="ADF-статистика"
+              value={num(coint.statistic, 2)}
+              hint={`порог 5 %: ${num(coint.critical_5, 2)}`}
+            />
+            <StatTile
+              label="β по лог-ценам"
+              value={num(coint.beta, 2)}
+              hint="эластичность первой ко второй"
+            />
+            <StatTile
+              label="Полураспад спреда"
+              value={coint.half_life ? `${num(coint.half_life, 1)} дн.` : '—'}
+              hint="возврат к среднему"
+            />
+          </>
+        ) : (
+          <StatTile
+            label="Коинтеграция"
+            value="—"
+            hint="нужно минимум 60 общих наблюдений"
+          />
+        )}
       </div>
 
       <p className="text-2xs text-muted">
         {result.method ?? 'Дневные доходности чистых цен'}. График нормирован на начало
-        общего периода, в подсказке — абсолютные цены. Расчёт не зависит от того, есть ли
-        бумаги в портфеле.
+        общего периода, в подсказке — абсолютные цены. Коинтеграция проверяется тестом
+        Энгла–Грейнджера по логарифмам цен: ADF по остаткам регрессии, начиная с 60 общих
+        торговых дней. Расчёт не зависит от того, есть ли бумаги в портфеле.
       </p>
     </div>
   )

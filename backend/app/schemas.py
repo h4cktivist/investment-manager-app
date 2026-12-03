@@ -7,6 +7,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.enums import AssetClass, PaymentKind, PayoutFrequency, PortfolioKind, TxType
 
+#: псевдоним для аннотаций внутри моделей, где поле называется ``date``
+RatingDate = date
+
 
 class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -230,6 +233,26 @@ class ResearchDividends(BaseModel):
     items: list[ResearchDividend] = Field(default_factory=list)
 
 
+class CreditRatingEntry(BaseModel):
+    agency: str
+    rating: str
+    outlook: str | None = Field(default=None, description="Прогноз агентства")
+    #: имя поля ``date`` перекрывает тип ``date`` в теле класса, поэтому
+    #: для аннотации используем псевдоним (from __future__ import annotations)
+    date: RatingDate | None = Field(default=None, description="Дата решения")
+    action: str | None = Field(default=None, description="Событие в истории")
+    previous: str | None = Field(default=None, description="Предыдущий рейтинг")
+
+
+class IssuerCreditRatings(BaseModel):
+    issuer: str | None = None
+    inn: str | None = None
+    source: str | None = None
+    url: str | None = None
+    current: list[CreditRatingEntry] = Field(default_factory=list)
+    history: list[CreditRatingEntry] = Field(default_factory=list)
+
+
 class AssetResearchOut(BaseModel):
     secid: str
     name: str
@@ -260,6 +283,7 @@ class AssetResearchOut(BaseModel):
     stats: ResearchStats = Field(default_factory=ResearchStats)
     bond: ResearchBond | None = None
     dividends: ResearchDividends | None = None
+    ratings: IssuerCreditRatings | None = None
     points: list[ResearchPoint] = Field(default_factory=list)
 
 

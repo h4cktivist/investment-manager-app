@@ -185,8 +185,231 @@ def correlation(a: list[float], b: list[float]) -> float | None:
     return max(-1.0, min(1.0, cov / (sx * sy)))
 
 
-def pair_statistics(a: list[float], b: list[float]) -> dict | None:
-    """Корреляция, ковариация и число наблюдений для пары активов."""
+# --------------------------------------------------------------- коинтеграция
+
+#: меньше наблюдений — тест слишком нестабилен, чтобы что-то утверждать
+MIN_COINTEGRATION_OBSERVATIONS = 60
+#: максимальное число лагов в ADF-регрессии
+MAX_COINTEGRATION_LAGS = 2
+
+#: асимптотические критические значения Engle–Granger (константа, без тренда,
+#: две переменные) для 1 %, 5 % и 10 %.
+_EG_ASYMPTOTIC = (-3.90, -3.34, -3.04)
+#: те же значения для конечных выборок; между узлами интерполируем по 1/T
+_EG_TABLE = (
+    (50, (-4.12, -3.29, -2.90)),
+    (100, (-3.98, -3.34, -3.01)),
+    (250, (-3.92, -3.35, -3.04)),
+)
+
+
+def _eg_critical(n: int) -> tuple[float, float, float]:
+    """Приближённые критические значения Engle–Granger для выборки длины n."""
+    if n <= _EG_TABLE[0][0]:
+        return _EG_TABLE[0][1]
+    if n >= _EG_TABLE[-1][0]:
+        # плавно уходим от последнего узла к асимптотике
+        x_lo, v_lo = 1.0 / _EG_TABLE[-1][0], _EG_TABLE[-1][1]
+        x = 1.0 / n
+        ratio = (x_lo - x) / x_lo if x_lo > 0 else 0.0
+        return tuple(v_lo[i] + (_EG_ASYMPTOTIC[i] - v_lo[i]) * ratio for i in range(3))  # type: ignore[return-value]
+    for (n_hi, v_hi), (n_lo, v_lo) in zip(_EG_TABLE, _EG_TABLE[1:]):
+        if n_hi <= n <= n_lo:
+            x = 1.0 / n
+            x_hi, x_lo = 1.0 / n_hi, 1.0 / n_lo
+            weight = (x - x_hi) / (x_lo - x_hi)
+            return tuple(v_hi[i] + (v_lo[i] - v_hi[i]) * weight for i in range(3))  # type: ignore[return-value]
+    return _EG_ASYMPTOTIC
+
+
+def _invert(matrix: list[list[float]]) -> list[list[float]] | None:
+    """Обратная матрица методом Гаусса–Жордана; None для вырожденной."""
+    n = len(matrix)
+    work = [
+        [float(value) for value in row] + [1.0 if i == j else 0.0 for j in range(n)]
+        for i, row in enumerate(matrix)
+    ]
+    for col in range(n):
+        pivot = max(range(col, n), key=lambda row: abs(work[row][col]))
+        if abs(work[pivot][col]) < EPS:
+            return None
+        work[col], work[pivot] = work[pivot], work[col]
+        divisor = work[col][col]
+        for j in range(col, 2 * n):
+            work[col][j] /= divisor
+        for row in range(n):
+            if row == col:
+                continue
+            factor = work[row][col]
+            if abs(factor) < EPS:
+                continue
+            for j in range(col, 2 * n):
+                work[row][j] -= factor * work[col][j]
+    return [row[n:] for row in work]
+
+
+def _ols(
+    rows: list[list[float]], target: list[float]
+) -> tuple[list[float], list[list[float]], float] | None:
+    """МНК: коэффициенты, (X'X)⁻¹ и сумма квадратов остатков."""
+    k = len(rows[0])
+    xtx = [[0.0] * k for _ in range(k)]
+    xty = [0.0] * k
+    for row, value in zip(rows, target):
+        for i in range(k):
+            xty[i] += row[i] * value
+            for j in range(i, k):
+                xtx[i][j] += row[i] * row[j]
+    for i in range(k):
+        for j in range(i):
+            xtx[i][j] = xtx[j][i]
+    inv = _invert(xtx)
+    if inv is None:
+        return None
+    coef = [sum(inv[i][j] * xty[j] for j in range(k)) for i in range(k)]
+    ssr = 0.0
+    for row, value in zip(rows, target):
+        resid = value - sum(row[i] * coef[i] for i in range(k))
+        ssr += resid * resid
+    return coef, inv, ssr
+
+
+def _adf(series: list[float], max_lag: int | None = None) -> dict | None:
+    """ADF-тест: t-статистика коэффициента при уровне ряда.
+
+    Лаг выбирается по AIC в пределах Schwert-правила (не больше двух),
+    регрессия включает константу. Возвращает также число наблюдений и лаг.
+    """
+    n = len(series)
+    if n < 20:
+        return None
+    diffs = [series[i] - series[i - 1] for i in range(1, n)]
+    schwert = int(12.0 * (n / 100.0) ** 0.25)
+    limit = MAX_COINTEGRATION_LAGS if max_lag is None else max_lag
+    max_lag = max(0, min(limit, schwert, (n - 8) // 4))
+
+    best: dict | None = None
+    for lag in range(max_lag + 1):
+        start = lag + 1
+        nobs = n - start
+        k = lag + 2
+        if nobs <= k + 2:
+            continue
+        rows: list[list[float]] = []
+        target: list[float] = []
+        for t in range(start, n):
+            row = [series[t - 1]]
+            for i in range(1, lag + 1):
+                row.append(diffs[t - 1 - i])
+            row.append(1.0)
+            rows.append(row)
+            target.append(diffs[t - 1])
+        fit = _ols(rows, target)
+        if fit is None:
+            continue
+        coef, inv, ssr = fit
+        if ssr < EPS:
+            return {
+                "statistic": -50.0,
+                "lag": lag,
+                "observations": nobs,
+                "ssr": ssr,
+            }
+        sigma2 = ssr / (nobs - k)
+        se = math.sqrt(max(sigma2 * inv[0][0], EPS))
+        statistic = coef[0] / se
+        aic = nobs * math.log(ssr / nobs) + 2.0 * k
+        if best is None or aic < best["aic"]:
+            best = {
+                "statistic": statistic,
+                "lag": lag,
+                "observations": nobs,
+                "ssr": ssr,
+                "aic": aic,
+            }
+    return best
+
+
+def cointegration(
+    left_prices: list[float],
+    right_prices: list[float],
+    max_lag: int = MAX_COINTEGRATION_LAGS,
+) -> dict | None:
+    """Тест коинтеграции Энгла–Грейнджера по логарифмам цен.
+
+    Шаг 1 — МНК-регрессия log(left) на log(right), шаг 2 — ADF по остаткам.
+    Нулевая гипотеза — остатки нестационарны, то есть коинтеграции нет.
+    Критические значения приближённые (Engle–Granger, константа, без тренда).
+    """
+    n = min(len(left_prices), len(right_prices))
+    if n < MIN_COINTEGRATION_OBSERVATIONS:
+        return None
+    left = left_prices[:n]
+    right = right_prices[:n]
+    if any(value <= EPS for value in left) or any(value <= EPS for value in right):
+        return None
+
+    y = [math.log(value) for value in left]
+    x = [math.log(value) for value in right]
+    mx = sum(x) / n
+    my = sum(y) / n
+    sxx = sum((value - mx) ** 2 for value in x)
+    if sxx < EPS:
+        return None
+    sxy = sum((x[i] - mx) * (y[i] - my) for i in range(n))
+    beta = sxy / sxx
+    alpha = my - beta * mx
+    spread = [y[i] - alpha - beta * x[i] for i in range(n)]
+
+    adf = _adf(spread, max_lag)
+    if adf is None:
+        return None
+
+    statistic = adf["statistic"]
+    critical_1, critical_5, critical_10 = _eg_critical(n)
+    if statistic <= critical_1:
+        confidence = 99
+    elif statistic <= critical_5:
+        confidence = 95
+    elif statistic <= critical_10:
+        confidence = 90
+    else:
+        confidence = None
+
+    # скорость возврата спреда к среднему: AR(1) без константы.
+    # Для нестационарного спреда «полураспад» смысла не имеет.
+    phi_num = sum(spread[i] * spread[i - 1] for i in range(1, n))
+    phi_den = sum(spread[i - 1] ** 2 for i in range(1, n))
+    phi = phi_num / phi_den if phi_den > EPS else None
+    half_life = (
+        -math.log(2.0) / math.log(phi)
+        if phi and 0.0 < phi < 1.0 and statistic <= critical_10
+        else None
+    )
+
+    return {
+        "method": "Engle–Granger: МНК по лог-ценам, ADF по остаткам",
+        "observations": n,
+        "lag": adf["lag"],
+        "alpha": alpha,
+        "beta": beta,
+        "statistic": statistic,
+        "critical_1": critical_1,
+        "critical_5": critical_5,
+        "critical_10": critical_10,
+        "is_cointegrated": statistic <= critical_5,
+        "confidence": confidence,
+        "half_life": half_life,
+    }
+
+
+def pair_statistics(
+    a: list[float],
+    b: list[float],
+    left_prices: list[float] | None = None,
+    right_prices: list[float] | None = None,
+) -> dict | None:
+    """Корреляция, ковариация и коинтеграция для пары активов."""
     n = min(len(a), len(b))
     if n < 3:
         return None
@@ -194,12 +417,15 @@ def pair_statistics(a: list[float], b: list[float]) -> dict | None:
     corr = correlation(a, b)
     if cov is None or corr is None:
         return None
-    return {
+    result = {
         "observations": n,
         "correlation": corr,
         "covariance": cov,
         "covariance_annual": cov * TRADING_DAYS,
     }
+    if left_prices is not None and right_prices is not None:
+        result["cointegration"] = cointegration(left_prices, right_prices)
+    return result
 
 
 def monte_carlo_forecast(

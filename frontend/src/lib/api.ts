@@ -303,6 +303,27 @@ export interface CorrelationAsset {
   volatility: number
 }
 
+export interface CointegrationResult {
+  method: string
+  observations: number
+  /** число лагов ADF, выбранное по AIC */
+  lag: number
+  /** коэффициенты регрессии лог-цен: log(left) = alpha + beta·log(right) */
+  alpha: number
+  beta: number
+  /** t-статистика ADF по остаткам; меньше критического — коинтеграция есть */
+  statistic: number
+  critical_1: number
+  critical_5: number
+  critical_10: number
+  /** значимость на уровне 5 % */
+  is_cointegrated: boolean
+  /** 99 / 95 / 90 или null, если гипотеза не отвергается */
+  confidence: number | null
+  /** полураспад спреда в торговых днях, если связь значима */
+  half_life: number | null
+}
+
 export interface CorrelationPair {
   i: number
   j: number
@@ -316,6 +337,8 @@ export interface CorrelationPair {
   observations: number
   start: string
   end: string
+  /** null — данных меньше 60 или остатки не проверялись */
+  cointegration?: CointegrationResult | null
 }
 
 export interface CorrelationMatrix {
@@ -374,6 +397,8 @@ export interface CorrelationPairResult {
   covariance_annual_pct2?: number
   observations?: number
   min_observations?: number
+  /** тест Энгла–Грейнджера по лог-ценам; null — мало общих наблюдений */
+  cointegration?: CointegrationResult | null
   /** цены обеих бумаг на общей сетке дат — для графика сравнения */
   series?: CorrelationPairPoint[]
 }
@@ -724,6 +749,28 @@ export interface ResearchDividends {
   items: ResearchDividend[]
 }
 
+export interface CreditRatingEntry {
+  agency: string
+  rating: string
+  /** Прогноз агентства */
+  outlook: string | null
+  /** Дата решения */
+  date: string | null
+  /** Событие в истории */
+  action: string | null
+  /** Предыдущий рейтинг */
+  previous: string | null
+}
+
+export interface IssuerCreditRatings {
+  issuer: string | null
+  inn: string | null
+  source: string | null
+  url: string | null
+  current: CreditRatingEntry[]
+  history: CreditRatingEntry[]
+}
+
 export interface AssetResearch {
   secid: string
   name: string
@@ -754,6 +801,7 @@ export interface AssetResearch {
   stats: ResearchStats
   bond: ResearchBond | null
   dividends: ResearchDividends | null
+  ratings: IssuerCreditRatings | null
   points: ResearchPoint[]
 }
 

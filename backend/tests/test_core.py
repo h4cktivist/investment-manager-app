@@ -1,4 +1,6 @@
 """Тесты расчётного ядра: FIFO-учёт, метрики, доходности облигаций, импорт."""
+import math
+import random
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -367,6 +369,62 @@ def test_pair_statistics_reports_covariance_and_annual_scale():
     assert stats["observations"] == 4
     assert stats["correlation"] == pytest.approx(1.0)
     assert stats["covariance_annual"] == pytest.approx(stats["covariance"] * 252)
+
+
+def _cointegrated_prices(seed: int = 7, count: int = 300) -> tuple[list[float], list[float]]:
+    """Два ряда с общим случайным трендом и стационарным спредом."""
+    rng = random.Random(seed)
+    x = [100.0]
+    for _ in range(count - 1):
+        x.append(x[-1] * math.exp(rng.gauss(0.0, 0.01)))
+    y = [x[i] * math.exp(0.3 + rng.gauss(0.0, 0.01)) for i in range(count)]
+    return y, x
+
+
+def test_cointegration_detects_stationary_spread():
+    y, x = _cointegrated_prices()
+
+    result = m.cointegration(y, x)
+
+    assert result is not None
+    assert result["is_cointegrated"] is True
+    assert result["confidence"] == 99
+    assert result["statistic"] < result["critical_1"]
+    assert result["beta"] == pytest.approx(1.0, abs=0.05)
+    assert result["half_life"] is not None
+
+
+def test_cointegration_does_not_flag_unrelated_walks():
+    rng = random.Random(11)
+    x = [100.0]
+    y = [50.0]
+    for _ in range(299):
+        x.append(x[-1] * math.exp(rng.gauss(0.0, 0.01)))
+        y.append(y[-1] * math.exp(rng.gauss(0.0, 0.01)))
+
+    result = m.cointegration(y, x)
+
+    assert result is not None
+    assert result["is_cointegrated"] is False
+    assert result["confidence"] is None
+    assert result["half_life"] is None
+
+
+def test_cointegration_requires_enough_history():
+    prices = [100.0 + index for index in range(59)]
+
+    assert m.cointegration(prices, prices) is None
+
+
+def test_pair_statistics_adds_cointegration_for_price_levels():
+    y, x = _cointegrated_prices()
+    returns = [y[i] / y[i - 1] - 1.0 for i in range(1, len(y))]
+    other = [x[i] / x[i - 1] - 1.0 for i in range(1, len(x))]
+
+    stats = m.pair_statistics(returns, other, y, x)
+
+    assert stats["cointegration"]["is_cointegrated"] is True
+    assert stats["cointegration"]["observations"] == len(y)
 
 
 def test_monte_carlo_is_reproducible_and_orders_percentiles():

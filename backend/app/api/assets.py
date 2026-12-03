@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from datetime import date, timedelta
 from types import SimpleNamespace
@@ -16,7 +17,7 @@ from app.schemas import (
     AssetUpdate,
     CustomAssetCreate,
 )
-from app.services import research
+from app.services import ratings as credit_ratings, research
 from app.services.market_data import (
     apply_iss_reference,
     is_unresolved,
@@ -197,7 +198,17 @@ async def asset_research(
         )
 
         bond = await research.build_bond_section(db, asset, quote, last_price, iss)
-        dividends = await research.build_dividends(asset, last_price, iss)
+        # дивиденды и рейтинги — независимые внешние запросы, идём параллельно
+        dividends, ratings = await asyncio.gather(
+            research.build_dividends(asset, last_price, iss),
+            credit_ratings.fetch_credit_ratings(
+                secid=asset.secid,
+                isin=asset.isin,
+                issuer=meta.get("issuer"),
+                issuer_inn=meta.get("issuer_inn"),
+                asset_class=asset.asset_class,
+            ),
+        )
 
     return AssetResearchOut(
         secid=asset.secid,
@@ -229,6 +240,7 @@ async def asset_research(
         stats=stats,
         bond=bond,
         dividends=dividends,
+        ratings=ratings,
         points=points,
     )
 

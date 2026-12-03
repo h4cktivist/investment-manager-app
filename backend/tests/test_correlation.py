@@ -116,6 +116,26 @@ def test_correlation_matrix_assembles_correlations_and_covariances():
         pair["covariance_annual"] * 10_000
     )
     assert pair["covariance_annual"] == pytest.approx(pair["covariance"] * 252)
+    # на 41 дне тест коинтеграции не считается — поле должно быть None
+    assert "cointegration" in pair
+    assert pair["cointegration"] is None
+
+
+def test_correlation_matrix_reports_cointegration_for_long_history():
+    days = _days(120)
+    positions, rows = _market(days)
+    analytics = _Analytics(positions, rows, days, days[0])
+
+    data = asyncio.run(analytics.correlation_matrix(period="ALL", max_assets=15))
+
+    assert data["available"] is True
+    with_coint = [
+        item for item in data["pairs"] if item["cointegration"] is not None
+    ]
+    assert with_coint
+    assert with_coint[0]["cointegration"]["observations"] >= 60
+    # A и B в тестовых данных связаны линейно — коинтеграция должна найтись
+    assert with_coint[0]["cointegration"]["is_cointegrated"] is True
 
 
 def test_correlation_matrix_limits_assets_and_reports_truncation():

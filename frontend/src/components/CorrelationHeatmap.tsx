@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react'
 
 import type { CorrelationAsset, CorrelationMatrix, CorrelationPair } from '../lib/api'
-import { correlationStrength, fmtDate, pct, signedNumber } from '../lib/format'
+import { correlationStrength, fmtDate, num, pct, signedNumber } from '../lib/format'
 import { cx } from './ui'
 
 //: те же смысловые цвета, что в остальном интерфейсе:
@@ -159,7 +159,7 @@ export default function CorrelationHeatmap({ data }: { data: CorrelationMatrix }
 
       <p className="mt-2 text-2xs text-muted">
         {data.method ?? 'Дневные доходности за выбранный период'}. Нажмите на ячейку пары,
-        чтобы увидеть корреляцию и ковариацию. Диагональ — актив сам с собой.
+        чтобы увидеть корреляцию, ковариацию и коинтеграцию. Диагональ — актив сам с собой.
       </p>
 
       {((data.truncated && data.total_assets) || data.excluded_no_history) && (
@@ -270,6 +270,51 @@ function PairDialog({
               {fmtDate(pair.start)} — {fmtDate(pair.end)}
             </dd>
           </div>
+          <div className="rounded border border-line px-3 py-2">
+            <dt className="text-2xs text-muted">Коинтеграция (5 %)</dt>
+            <dd
+              className="mt-0.5 font-medium"
+              style={{
+                color: pair.cointegration?.is_cointegrated
+                  ? 'var(--good-text)'
+                  : 'var(--text-muted)',
+              }}
+            >
+              {pair.cointegration
+                ? pair.cointegration.is_cointegrated
+                  ? 'Есть'
+                  : 'Нет'
+                : '—'}
+              {pair.cointegration?.is_cointegrated && pair.cointegration.confidence
+                ? ` · ${pair.cointegration.confidence} %`
+                : ''}
+            </dd>
+          </div>
+          <div className="rounded border border-line px-3 py-2">
+            <dt className="text-2xs text-muted">ADF по остаткам</dt>
+            <dd className="mt-0.5 tnum font-medium text-ink">
+              {pair.cointegration
+                ? `${num(pair.cointegration.statistic, 2)} · порог ${num(
+                    pair.cointegration.critical_5,
+                    2,
+                  )}`
+                : 'мало данных'}
+            </dd>
+          </div>
+          <div className="rounded border border-line px-3 py-2">
+            <dt className="text-2xs text-muted">β по лог-ценам</dt>
+            <dd className="mt-0.5 tnum font-medium text-ink">
+              {pair.cointegration ? num(pair.cointegration.beta, 2) : '—'}
+            </dd>
+          </div>
+          <div className="rounded border border-line px-3 py-2">
+            <dt className="text-2xs text-muted">Полураспад спреда</dt>
+            <dd className="mt-0.5 tnum font-medium text-ink">
+              {pair.cointegration?.half_life
+                ? `${num(pair.cointegration.half_life, 1)} дн.`
+                : '—'}
+            </dd>
+          </div>
         </dl>
 
         <div className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -292,6 +337,8 @@ function PairDialog({
           Корреляция показывает силу связи от −1 до +1 и не зависит от масштаба.
           Ковариация — та же связь в «процентах в квадрате»: её значение зависит от
           волатильности самих бумаг, поэтому сравнивать её между разными парами сложнее.
+          Коинтеграция отвечает на другой вопрос: устойчива ли разница лог-цен. Тест
+          Энгла–Грейнджера по остаткам регрессии требует минимум 60 общих торговых дней.
         </p>
       </div>
     </div>

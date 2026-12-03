@@ -90,6 +90,49 @@ function PairResult({ result }: { result: CorrelationPairResult }) {
         </div>
       </div>
 
+      {result.cointegration ? (
+        <div className="grid gap-2 sm:grid-cols-3">
+          <div className="rounded border border-line px-3 py-2">
+            <div className="text-2xs text-muted">Коинтеграция</div>
+            <div
+              className="mt-0.5 font-medium"
+              style={{
+                color: result.cointegration.is_cointegrated
+                  ? 'var(--good-text)'
+                  : 'var(--text-muted)',
+              }}
+            >
+              {result.cointegration.is_cointegrated ? 'Есть' : 'Нет'}
+              {result.cointegration.is_cointegrated && result.cointegration.confidence
+                ? ` · ${result.cointegration.confidence} %`
+                : ''}
+            </div>
+          </div>
+          <div className="rounded border border-line px-3 py-2">
+            <div className="text-2xs text-muted">ADF-статистика</div>
+            <div className="mt-0.5 tnum font-medium text-ink">
+              {num(result.cointegration.statistic, 2)}
+              <span className="ml-1 text-2xs text-muted">
+                порог {num(result.cointegration.critical_5, 2)}
+              </span>
+            </div>
+          </div>
+          <div className="rounded border border-line px-3 py-2">
+            <div className="text-2xs text-muted">Полураспад спреда</div>
+            <div className="mt-0.5 tnum font-medium text-ink">
+              {result.cointegration.half_life
+                ? `${num(result.cointegration.half_life, 1)} дн.`
+                : '—'}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <p className="text-2xs text-muted">
+          Коинтеграция: нужно минимум 60 общих торговых дней — на коротком окне тест
+          не даёт надёжного ответа.
+        </p>
+      )}
+
       <div className="space-y-2">
         {[left, right].map((asset) =>
           asset ? (
@@ -111,8 +154,9 @@ function PairResult({ result }: { result: CorrelationPairResult }) {
       </div>
 
       <p className="text-2xs text-muted">
-        {result.method ?? 'Дневные доходности чистых цен'}. Расчёт не зависит от того,
-        есть ли бумаги в портфеле: важна только история цен за выбранный период.
+        {result.method ?? 'Дневные доходности чистых цен'}. Коинтеграция — тест
+        Энгла–Грейнджера по логарифмам цен: ADF по остаткам регрессии. Расчёт не зависит
+        от того, есть ли бумаги в портфеле: важна только история цен за выбранный период.
       </p>
     </div>
   )

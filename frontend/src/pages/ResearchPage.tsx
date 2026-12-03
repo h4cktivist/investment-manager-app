@@ -16,7 +16,7 @@ import {
   StatTile,
 } from '../components/ui'
 import { useResearch } from '../hooks/useApi'
-import type { ResearchBond, ResearchDividends, ResearchWindowReturns } from '../lib/api'
+import type { IssuerCreditRatings, ResearchBond, ResearchDividends, ResearchWindowReturns } from '../lib/api'
 import {
   CLASS_LABELS,
   PAYMENT_LABELS,
@@ -102,7 +102,8 @@ export default function ResearchPage() {
         <h1 className="text-lg font-semibold text-ink">Поиск активов</h1>
         <p className="text-2xs text-muted">
           Любой инструмент Мосбиржи по тикеру, названию или ISIN — даже если его ещё нет в
-          портфеле. Можно сравнить с другой бумагой: две линии цен, корреляция и ковариация
+          портфеле. Кредитные рейтинги эмитента, сравнение с другой бумагой, корреляция и
+          ковариация
         </p>
       </div>
 
@@ -220,6 +221,8 @@ export default function ResearchPage() {
             />
           </div>
 
+          {data.ratings && <RatingsSection ratings={data.ratings} />}
+
           <Card
             title="Динамика цены"
             subtitle={
@@ -284,13 +287,134 @@ export default function ResearchPage() {
           {data.dividends && <DividendsSection dividends={data.dividends} />}
 
           <p className="text-2xs text-muted">
-            Цены и параметры облигаций — Московская биржа (ISS), дивиденды — Smart-Lab. Расчёты
-            носят справочный характер.
+            Цены и параметры облигаций — Московская биржа (ISS), дивиденды — Smart-Lab
+            {data.ratings ? ', кредитные рейтинги — Cashflow Pro' : ''}. Расчёты носят
+            справочный характер.
           </p>
         </>
       ) : null}
     </div>
   )
+}
+
+function RatingsSection({ ratings }: { ratings: IssuerCreditRatings }) {
+  const current = ratings.current ?? []
+  const history = ratings.history ?? []
+
+  return (
+    <Card
+      title="Кредитные рейтинги"
+      subtitle={
+        ratings.issuer
+          ? `Эмитент: ${ratings.issuer} · оценки рейтинговых агентств`
+          : 'Оценки рейтинговых агентств по эмитенту'
+      }
+      actions={
+        ratings.url ? (
+          <a
+            href={ratings.url}
+            target="_blank"
+            rel="noreferrer"
+            className="text-2xs text-muted hover:text-ink"
+          >
+            {ratings.source ?? 'Источник'} ↗
+          </a>
+        ) : undefined
+      }
+    >
+      {current.length ? (
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          {current.map((item) => (
+            <div
+              key={`${item.agency}-${item.date ?? ''}`}
+              className="rounded border border-line px-3 py-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-2xs text-muted" title={item.agency}>
+                  {item.agency}
+                </span>
+                <span className="shrink-0 text-2xs text-muted">
+                  {fmtDate(item.date)}
+                </span>
+              </div>
+              <div className="mt-1 flex flex-wrap items-baseline gap-2">
+                <Badge tone={ratingTone(item.rating)}>{item.rating}</Badge>
+                {item.outlook && (
+                  <span className="text-2xs text-muted">{item.outlook}</span>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="text-xs text-muted">Действующие рейтинги не найдены.</p>
+      )}
+
+      {history.length > 0 && (
+        <details className="mt-3">
+          <summary className="cursor-pointer text-2xs text-muted hover:text-ink">
+            История изменений · {history.length}
+          </summary>
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full min-w-[420px] text-xs">
+              <thead>
+                <tr className="border-b border-line text-left text-2xs uppercase text-muted">
+                  <th className="py-1.5 pr-3 font-medium">Дата</th>
+                  <th className="py-1.5 pr-3 font-medium">Агентство</th>
+                  <th className="py-1.5 pr-3 font-medium">Событие</th>
+                  <th className="py-1.5 text-right font-medium">Рейтинг</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.map((item, index) => (
+                  <tr
+                    key={`${item.agency}-${item.date ?? ''}-${index}`}
+                    className="border-b border-line/60"
+                  >
+                    <td className="tnum py-1.5 pr-3 text-ink-2">
+                      {fmtDate(item.date)}
+                    </td>
+                    <td className="py-1.5 pr-3 text-ink-2">{item.agency}</td>
+                    <td className="py-1.5 pr-3 text-ink-2">
+                      {item.action ?? 'Изменение'}
+                      {item.previous ? ` · было ${item.previous}` : ''}
+                    </td>
+                    <td className="tnum py-1.5 text-right font-medium text-ink">
+                      {item.rating}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
+
+      <p className="mt-3 text-2xs text-muted">
+        Рейтинг эмитента, а не отдельного выпуска. Источник:{' '}
+        {ratings.source ?? 'открытые данные'}; агрегируются АКРА, Эксперт РА,
+        НКР и НРА. Данные могут отставать от сайтов агентств.
+      </p>
+    </Card>
+  )
+}
+
+function ratingTone(rating: string): 'good' | 'warn' | 'bad' | 'neutral' {
+  const clean = rating
+    .toUpperCase()
+    .replace(/^RU/, '')
+    .replace(/[^A-Z]/g, '')
+  if (clean.startsWith('BBB') || clean.startsWith('A')) return 'good'
+  if (clean.startsWith('BB') || clean.startsWith('B')) return 'warn'
+  if (
+    clean.startsWith('CCC') ||
+    clean.startsWith('CC') ||
+    clean.startsWith('C') ||
+    clean.startsWith('D')
+  ) {
+    return 'bad'
+  }
+  return 'neutral'
 }
 
 function BondSection({ bond }: { bond: ResearchBond }) {

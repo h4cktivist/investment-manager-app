@@ -71,6 +71,9 @@ def test_pair_result_for_moving_together():
     assert result["series"][0]["date"] == days[1].isoformat()
     assert result["series"][0]["left"] > 0
     assert result["series"][0]["right"] > 0
+    # 29 доходностей меньше минимума для теста коинтеграции
+    assert "cointegration" in result
+    assert result["cointegration"] is None
 
 
 def test_pair_result_for_moving_apart():
@@ -87,6 +90,26 @@ def test_pair_result_for_moving_apart():
 
     assert result["available"] is True
     assert result["correlation"] < -0.9
+
+
+def test_pair_result_includes_cointegration_for_long_history():
+    days = _days(80)
+    result = _build_pair_result(
+        LEFT,
+        RIGHT,
+        _series(days, 100, 0.01, 0.005),
+        _series(days, 200, 0.02, 0.005),
+        days,
+        None,
+        "3M",
+    )
+
+    assert result["available"] is True
+    coint = result["cointegration"]
+    assert coint is not None
+    assert coint["observations"] == 79
+    assert coint["critical_1"] < coint["critical_5"] < coint["critical_10"]
+    assert coint["method"].startswith("Engle")
 
 
 def test_pair_result_respects_period_start():
