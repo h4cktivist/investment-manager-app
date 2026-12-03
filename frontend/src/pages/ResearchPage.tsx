@@ -1,5 +1,6 @@
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 import AssetCompare from '../components/AssetCompare'
@@ -14,9 +15,18 @@ import {
   SegmentedControl,
   Spinner,
   StatTile,
+  cx,
 } from '../components/ui'
 import { useResearch } from '../hooks/useApi'
-import type { IssuerCreditRatings, ResearchBond, ResearchDividends, ResearchWindowReturns } from '../lib/api'
+import {
+  api,
+  qs,
+  type AssetSearchResult,
+  type IssuerCreditRatings,
+  type ResearchBond,
+  type ResearchDividends,
+  type ResearchWindowReturns,
+} from '../lib/api'
 import {
   CLASS_LABELS,
   PAYMENT_LABELS,
@@ -59,6 +69,13 @@ const EXAMPLES = [
 const inputClass =
   'w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-[var(--series-1)] focus:outline-none'
 
+const ISIN_RE = /^[A-Z]{2}[A-Z0-9]{9}\d$/
+
+/** ISIN уникален, поэтому его можно открывать сразу, без выбора из списка. */
+function isIsin(value: string): boolean {
+  return ISIN_RE.test(value.trim().toUpperCase())
+}
+
 /**
  * Обзор бумаги: поиск любого инструмента Мосбиржи и его параметры.
  *
@@ -73,14 +90,47 @@ export default function ResearchPage() {
   const [period, setPeriod] = useState<PeriodKey>('1Y')
   const [compareOpen, setCompareOpen] = useState(false)
   const [compareSecid, setCompareSecid] = useState('')
+  const [suggestOpen, setSuggestOpen] = useState(false)
+  const [activeIndex, setActiveIndex] = useState(-1)
+  const [notice, setNotice] = useState('')
 
   const { data, isLoading, isFetching, error } = useResearch(query)
+
+  const searchTerm = term.trim()
+  const { data: found = [], isFetching: searchFetching } = useQuery({
+    queryKey: ['research-search', searchTerm],
+    queryFn: () =>
+      api.get<AssetSearchResult[]>(`/assets/search${qs({ q: searchTerm, limit: 20 })}`),
+    enabled: suggestOpen && searchTerm.length >= 2,
+    staleTime: 300_000,
+  })
+
+  const suggestions = useMemo(() => {
+    const seen = new Set<string>()
+    return found.filter((item) => {
+      if (seen.has(item.secid)) return false
+      seen.add(item.secid)
+      return true
+    })
+  }, [found])
 
   useEffect(() => {
     setTerm(query)
     // новая бумага — старое сравнение к ней уже не относится
     setCompareSecid('')
+    setSuggestOpen(false)
+    setActiveIndex(-1)
+    setNotice('')
   }, [query])
+
+  // Полный ISIN уникален: открываем бумагу сразу, без выбора из списка.
+  useEffect(() => {
+    const code = term.trim().toUpperCase()
+    if (!isIsin(code) || code === query) return
+    setSuggestOpen(false)
+    setNotice('')
+    setParams({ q: code })
+  }, [term, query, setParams])
 
   const chartPoints = useMemo(() => {
     if (!data?.points) return []
@@ -89,11 +139,62 @@ export default function ResearchPage() {
     return data.points.filter((point) => new Date(point.date).getTime() >= cutoff)
   }, [data, period])
 
-  const search = (value: string) => {
-    const code = value.trim()
+  const openAsset = (value: string) => {
+    const code = value.trim().toUpperCase()
     if (!code) return
     setTerm(code)
+    setSuggestOpen(false)
+    setActiveIndex(-1)
+    setNotice('')
     setParams({ q: code })
+  }
+
+  const submit = () => {
+    const code = term.trim().toUpperCase()
+    if (!code) return
+    if (isIsin(code)) {
+      openAsset(code)
+      return
+    }
+    const exact = suggestions.find(
+      (item) =>
+        item.secid.toUpperCase() === code ||
+        (item.isin ?? '').toUpperCase() === code,
+    )
+    if (exact) {
+      openAsset(exact.secid)
+      return
+    }
+    // По названию не угадываем: показываем все совпадения и просим выбрать.
+    setSuggestOpen(true)
+    setNotice('Выберите подходящую бумагу из списка')
+  }
+
+  const change = (value: string) => {
+    setTerm(value)
+    setActiveIndex(-1)
+    setNotice('')
+    setSuggestOpen(true)
+  }
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      setSuggestOpen(true)
+      setActiveIndex((index) => Math.min(index + 1, suggestions.length - 1))
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      setActiveIndex((index) => Math.max(index - 1, -1))
+    } else if (event.key === 'Enter') {
+      event.preventDefault()
+      const item = activeIndex >= 0 ? suggestions[activeIndex] : undefined
+      if (item) openAsset(item.secid)
+      else submit()
+    } else if (event.key === 'Escape') {
+      setSuggestOpen(false)
+      setActiveIndex(-1)
+      setNotice('')
+    }
   }
 
   return (
@@ -111,29 +212,89 @@ export default function ResearchPage() {
         <form
           onSubmit={(event) => {
             event.preventDefault()
-            search(term)
+            submit()
           }}
-          className="flex flex-wrap items-center gap-2"
+          className="flex flex-wrap items-start gap-2"
         >
-          <input
-            value={term}
-            onChange={(event) => setTerm(event.target.value)}
-            placeholder="Тикер, название или ISIN — например, SBER, Газпром, RU0009029540"
-            className={inputClass}
-            style={{ minWidth: 240, flex: 1 }}
-            aria-label="Поиск инструмента"
-          />
+          <div className="relative" style={{ minWidth: 240, flex: 1 }}>
+            <input
+              value={term}
+              onChange={(event) => change(event.target.value)}
+              onFocus={() => setSuggestOpen(true)}
+              onBlur={(event) => {
+                // клик по кнопке формы (например, «Найти») не должен
+                // закрывать только что открытый список
+                const next = event.relatedTarget as Node | null
+                if (next && event.currentTarget.form?.contains(next)) return
+                window.setTimeout(() => {
+                  setSuggestOpen(false)
+                  setActiveIndex(-1)
+                  setNotice('')
+                }, 150)
+              }}
+              onKeyDown={onKeyDown}
+              placeholder="Тикер, название или ISIN — например, SBER, Газпром, RU0009029540"
+              className={inputClass}
+              aria-label="Поиск инструмента"
+              autoComplete="off"
+            />
+
+            {suggestOpen && searchTerm.length >= 2 && !isIsin(searchTerm) && (
+              <ul className="absolute z-30 mt-1 max-h-72 w-full overflow-y-auto rounded-md border border-line bg-surface shadow-lg">
+                {suggestions.map((item, index) => (
+                  <li key={item.secid}>
+                    <button
+                      type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => openAsset(item.secid)}
+                      className={cx(
+                        'flex w-full items-center justify-between gap-3 px-3 py-2 text-left',
+                        index === activeIndex ? 'bg-raised' : 'hover:bg-raised',
+                      )}
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-xs text-ink">
+                          {item.short_name ?? item.name ?? item.secid}
+                        </span>
+                        <span className="block truncate text-2xs text-muted">
+                          {item.secid}
+                          {item.isin ? ` · ${item.isin}` : ''}
+                          {item.issuer ? ` · ${item.issuer}` : ''}
+                        </span>
+                      </span>
+                      <span className="shrink-0 rounded border border-line px-1.5 py-0.5 text-2xs text-muted">
+                        {CLASS_LABELS[item.asset_class] ?? item.asset_class}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+                {!suggestions.length && (
+                  <li className="px-3 py-2 text-2xs text-muted">
+                    {searchFetching ? 'Ищу на Мосбирже…' : 'Ничего не найдено'}
+                  </li>
+                )}
+              </ul>
+            )}
+          </div>
+
           <Button type="submit" variant="primary" disabled={!term.trim() || isFetching}>
             {isFetching ? 'Ищу…' : 'Найти'}
           </Button>
         </form>
+
+        <p className="mt-2 text-2xs text-muted">
+          По названию покажем все совпадения — выберите нужную бумагу. ISIN уникален и
+          открывается сразу.
+        </p>
+        {notice && <p className="mt-1 text-2xs text-ink-2">{notice}</p>}
+
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <span className="text-2xs text-muted">Например:</span>
           {EXAMPLES.map((item) => (
             <button
               key={item.value}
               type="button"
-              onClick={() => search(item.value)}
+              onClick={() => openAsset(item.value)}
               className="rounded-full border border-line px-2 py-0.5 text-2xs text-ink-2 hover:bg-raised hover:text-ink"
             >
               {item.label}
