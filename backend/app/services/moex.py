@@ -429,6 +429,25 @@ class MoexISS:
             "offers": [o for o in offers if o["date"]],
         }
 
+    async def zcyc(self) -> list[dict[str, Any]]:
+        """Кривая бескупонной доходности ОФЗ: срок в годах и ставка в процентах."""
+        payload = await self._get("/engines/stock/zcyc.json")
+        points = []
+        for row in _rows(payload, "yearyields"):
+            tenor = _to_float(row.get("period"))
+            value = _to_float(row.get("value"))
+            if tenor is None or value is None:
+                continue
+            points.append(
+                {
+                    "tenor": tenor,
+                    "value": value,
+                    "date": _to_date(row.get("tradedate")),
+                }
+            )
+        points.sort(key=lambda item: item["tenor"])
+        return points
+
     # ---------------------------------------------------------- дивиденды
 
     async def dividends(self, secid: str) -> list[dict[str, Any]]:

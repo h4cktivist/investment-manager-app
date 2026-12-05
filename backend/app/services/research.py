@@ -360,6 +360,53 @@ def _coupon_frequency(asset: Any, coupons: list[dict[str, Any]]) -> tuple[int | 
     return None, None
 
 
+def _next_offer(
+    asset: Any, offers: list[dict[str, Any]], today: date
+) -> tuple[date | None, float]:
+    """Ближайшая будущая оферта и цена выкупа в процентах от номинала."""
+    future = [
+        offer
+        for offer in offers
+        if offer.get("date")
+        and offer["date"] > today
+        and (not asset.maturity_date or offer["date"] < asset.maturity_date)
+    ]
+    if future:
+        offer = min(future, key=lambda item: item["date"])
+        price = offer.get("price")
+        if price is None:
+            price = offer.get("value")
+        price = float(price) if price else 100.0
+        return offer["date"], price
+    if (
+        asset.offer_date
+        and asset.offer_date > today
+        and (not asset.maturity_date or asset.offer_date < asset.maturity_date)
+    ):
+        return asset.offer_date, 100.0
+    return None, 100.0
+
+
+def _outstanding_face(
+    face: float,
+    flows: list[bond_math.CashFlow],
+    today: date,
+    horizon: date,
+) -> float:
+    """Остаток номинала на дату горизонта после будущих амортизаций до неё.
+
+    ``face`` — текущий номинал, поэтому уже прошедшие амортизации вычитать
+    не нужно: они в нём учтены.
+    """
+    repaid = sum(
+        flow.amount
+        for flow in flows
+        if flow.kind in ("AMORTIZATION", "MATURITY")
+        and today < flow.date < horizon
+    )
+    return max(face - repaid, 0.0)
+
+
 async def _bond_data(db: AsyncSession, asset: Any, iss: MoexISS) -> dict[str, list[dict[str, Any]]]:
     try:
         return await iss.bondization(asset.secid)
@@ -477,6 +524,51 @@ async def build_bond_section(
         has_forecast=has_forecast,
     )
 
+    dirty = clean + accrued
+    curve: list[tuple[float, float]] = []
+    curve_date: date | None = None
+    try:
+        points = await iss.zcyc()
+        curve = [(point["tenor"], point["value"] / 100.0) for point in points]
+        curve_date = next(
+            (point["date"] for point in points if point.get("date")), None
+        )
+    except MoexError as exc:
+        log.warning("ISS zcyc: %s", exc)
+
+    spread = bond_math.z_spread(flows, dirty, today, curve)
+
+    selected_offer, offer_price_pct = _next_offer(asset, offers, today)
+    yield_to_offer = None
+    oas = None
+    if selected_offer is not None:
+        outstanding = _outstanding_face(face, flows, today, selected_offer)
+        redemption = outstanding * offer_price_pct / 100.0
+        offer_flows = bond_math.flows_to_horizon(
+            flows, today, selected_offer, redemption
+        )
+        yield_to_offer = bond_math.solve_effective_yield(offer_flows, dirty, today)
+        oas = bond_math.z_spread(offer_flows, dirty, today, curve)
+
+    amortization_date: date | None = None
+    yield_to_amortization = None
+    future_amortizations = [
+        item
+        for item in amortizations
+        if item.get("date") and item["date"] > today and item.get("value")
+    ]
+    if future_amortizations:
+        first = min(future_amortizations, key=lambda item: item["date"])
+        # единственная амортизация в дату погашения — это обычный YTM
+        if not asset.maturity_date or first["date"] < asset.maturity_date:
+            amortization_date = first["date"]
+            amortization_flows = bond_math.flows_to_horizon(
+                flows, today, amortization_date, face
+            )
+            yield_to_amortization = bond_math.solve_effective_yield(
+                amortization_flows, dirty, today
+            )
+
     payments: list[dict[str, Any]] = []
     for coupon in coupons:
         if not coupon.get("date") or coupon["date"] <= today:
@@ -539,9 +631,16 @@ async def build_bond_section(
         "macaulay_duration_years": bond_math.sanitize(yields.macaulay_duration_years),
         "duration_days": yields.macaulay_duration_days,
         "modified_duration": bond_math.sanitize(yields.modified_duration),
+        "convexity": bond_math.sanitize(yields.convexity),
+        "z_spread": bond_math.sanitize(spread),
+        "z_spread_date": curve_date,
+        "yield_to_offer": bond_math.sanitize(yield_to_offer),
+        "oas": bond_math.sanitize(oas),
+        "yield_to_amortization": bond_math.sanitize(yield_to_amortization),
+        "amortization_date": amortization_date,
         "days_to_maturity": yields.days_to_maturity,
         "maturity_date": asset.maturity_date,
-        "offer_date": asset.offer_date,
+        "offer_date": selected_offer or asset.offer_date,
         "coupon_rate": float(asset.coupon_rate) if asset.coupon_rate else None,
         "annual_coupon": yields.annual_coupon,
         "coupons_per_year": coupons_per_year,

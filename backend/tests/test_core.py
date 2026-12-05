@@ -526,6 +526,97 @@ def test_zero_coupon_duration_equals_maturity():
     assert y.macaulay_duration_years == pytest.approx(3.0, abs=0.02)
 
 
+def test_convexity_of_zero_coupon_matches_formula():
+    as_of = date(2026, 1, 1)
+    horizon = date(2028, 1, 1)
+    rate = 0.12
+    flows = [
+        bond_math.CashFlow(horizon, 1000 * (1 + rate) ** 2, "MATURITY")
+    ]
+    y = bond_math.compute_bond_yields(
+        flows,
+        clean_price=1000,
+        accrued_interest=0,
+        face_value=1000,
+        as_of=as_of,
+        maturity_date=horizon,
+    )
+    assert y.convexity == pytest.approx(2 * 3 / (1 + rate) ** 2, rel=1e-6)
+
+
+def test_z_spread_is_zero_on_the_curve():
+    as_of = date(2026, 1, 1)
+    flows = _annual_bond(3, 100)
+    curve = [(1.0, 0.10), (2.0, 0.11), (3.0, 0.12)]
+    price = 0.0
+    for flow in flows:
+        t = (flow.date - as_of).days / 365
+        z = bond_math.interpolate_curve(curve, t)
+        price += flow.amount / (1 + z) ** t
+
+    spread = bond_math.z_spread(flows, price, as_of, curve)
+
+    assert spread == pytest.approx(0.0, abs=1e-4)
+
+
+def test_z_spread_finds_deep_negative_spread_of_short_premium_bond():
+    as_of = date(2026, 1, 1)
+    horizon = date(2026, 4, 1)
+    flows = [bond_math.CashFlow(horizon, 1000, "MATURITY")]
+    tenor = (horizon - as_of).days / 365
+    curve = [(0.25, 0.10)]
+    expected = (1000 / 1200) ** (1 / tenor) - 1.10
+
+    spread = bond_math.z_spread(flows, 1200, as_of, curve)
+
+    assert expected < -0.5
+    assert spread == pytest.approx(expected, abs=1e-6)
+
+
+def test_z_spread_grows_when_price_falls():
+    as_of = date(2026, 1, 1)
+    flows = _annual_bond(3, 100)
+    curve = [(1.0, 0.10), (2.0, 0.11), (3.0, 0.12)]
+    shifted = [(tenor, rate + 0.02) for tenor, rate in curve]
+    price = 0.0
+    for flow in flows:
+        t = (flow.date - as_of).days / 365
+        z = bond_math.interpolate_curve(shifted, t)
+        price += flow.amount / (1 + z) ** t
+
+    spread = bond_math.z_spread(flows, price, as_of, curve)
+
+    assert spread == pytest.approx(0.02, abs=1e-4)
+
+
+def test_flows_to_horizon_replaces_amortization_with_redemption():
+    as_of = date(2026, 1, 1)
+    flows = [
+        bond_math.CashFlow(date(2026, 6, 1), 50, "COUPON"),
+        bond_math.CashFlow(date(2027, 1, 1), 50, "COUPON"),
+        bond_math.CashFlow(date(2027, 1, 1), 500, "AMORTIZATION"),
+        bond_math.CashFlow(date(2028, 1, 1), 500, "MATURITY"),
+    ]
+
+    trimmed = bond_math.flows_to_horizon(
+        flows, as_of, date(2027, 1, 1), 1000
+    )
+
+    assert [flow.amount for flow in trimmed] == [50, 50, 1000]
+    assert trimmed[-1].kind == "MATURITY"
+
+
+def test_yield_to_offer_uses_full_redemption_at_horizon():
+    flows = _annual_bond(3, 100)
+    as_of = date(2026, 1, 1)
+
+    yto = bond_math.yield_to_offer(
+        flows, 1000, 0, date(2027, 1, 1), 1000, as_of
+    )
+
+    assert yto == pytest.approx(0.10, abs=2e-3)
+
+
 def test_accrued_interest_is_part_of_price_for_yield():
     flows = _annual_bond(2, 100)
     clean = bond_math.compute_bond_yields(

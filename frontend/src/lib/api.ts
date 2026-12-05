@@ -721,6 +721,15 @@ export interface ResearchBond {
   macaulay_duration_years: number | null
   duration_days: number | null
   modified_duration: number | null
+  convexity: number | null
+  /** Z-спред к кривой бескупонной доходности ОФЗ */
+  z_spread: number | null
+  z_spread_date: string | null
+  yield_to_offer: number | null
+  /** Option-adjusted spread при исполнении оферты */
+  oas: number | null
+  yield_to_amortization: number | null
+  amortization_date: string | null
   days_to_maturity: number | null
   maturity_date: string | null
   offer_date: string | null

@@ -32,6 +32,7 @@ class BondYields:
     macaulay_duration_years: float | None
     macaulay_duration_days: int | None
     modified_duration: float | None
+    convexity: float | None
     days_to_maturity: int | None
     maturity_date: date | None
     coupons_per_year: int | None
@@ -112,6 +113,120 @@ def durations(
     return macaulay, modified
 
 
+def convexity(
+    flows: list[CashFlow], rate: float, as_of: date, dirty_price: float
+) -> float | None:
+    """Выпуклость: вторая производная цены по доходности, делённая на цену.
+
+    Для годовой ставки с дробным числом лет:
+    ``C = Σ t(t+1)·CF/(1+y)^(t+2) / P``.
+    """
+    if dirty_price <= EPS or rate is None:
+        return None
+    total = 0.0
+    for cf in flows:
+        t = (cf.date - as_of).days / DAYS_IN_YEAR
+        if t <= 0:
+            continue
+        pv = cf.amount / (1.0 + rate) ** t
+        total += t * (t + 1.0) * pv
+    return total / (dirty_price * (1.0 + rate) ** 2)
+
+
+def interpolate_curve(
+    curve: list[tuple[float, float]], tenor: float
+) -> float | None:
+    """Линейно интерполирует ставку кривой; вне диапазона — плоское продолжение."""
+    if not curve:
+        return None
+    points = sorted(curve)
+    if tenor <= points[0][0]:
+        return points[0][1]
+    if tenor >= points[-1][0]:
+        return points[-1][1]
+    for (t0, y0), (t1, y1) in zip(points, points[1:]):
+        if t0 <= tenor <= t1:
+            if t1 == t0:
+                return y1
+            return y0 + (y1 - y0) * (tenor - t0) / (t1 - t0)
+    return None
+
+
+def z_spread(
+    flows: list[CashFlow],
+    dirty_price: float,
+    as_of: date,
+    curve: list[tuple[float, float]],
+) -> float | None:
+    """Z-спред к кривой бескупонной доходности.
+
+    Ищем постоянную надбавку ``s``, при которой
+    ``Σ CF/(1 + z(t) + s)^t = P``. ``curve`` — пары «срок в годах, ставка
+    в долях» (не в процентах).
+    """
+    if dirty_price <= EPS or not flows or not curve:
+        return None
+    future = [cf for cf in flows if (cf.date - as_of).days > 0]
+    if not future:
+        return None
+
+    times: list[tuple[float, float]] = []
+    for cf in future:
+        t = (cf.date - as_of).days / DAYS_IN_YEAR
+        z = interpolate_curve(curve, t)
+        if z is None:
+            return None
+        times.append((t, z))
+
+    def objective(spread: float) -> float | None:
+        total = 0.0
+        for cf, (t, z) in zip(future, times):
+            base = 1.0 + z + spread
+            if base <= EPS:
+                return None
+            total += cf.amount / base**t
+        return total - dirty_price
+
+    # нижняя граница — почти нулевая дисконтная ставка для самого низкого
+    # участка кривой; так находятся и глубоко отрицательные спреды коротких
+    # бумаг, торгующихся с большой премией к погашению
+    lo = -1.0 - min(z for _, z in times) + 0.01
+    hi = 1.0
+    f_lo, f_hi = objective(lo), objective(hi)
+    if f_lo is None or f_hi is None or f_lo * f_hi > 0:
+        return None
+    for _ in range(160):
+        mid = (lo + hi) / 2
+        f_mid = objective(mid)
+        if f_mid is None:
+            return None
+        if abs(f_mid) < 1e-10:
+            return mid
+        if f_lo * f_mid <= 0:
+            hi, f_hi = mid, f_mid
+        else:
+            lo, f_lo = mid, f_mid
+    return (lo + hi) / 2
+
+
+def flows_to_horizon(
+    flows: list[CashFlow], as_of: date, horizon: date, redemption: float
+) -> list[CashFlow]:
+    """Поток до даты досрочного выкупа: купоны и замена остатка номинала.
+
+    Амортизация в дату горизонта заменяется полным погашением остатка,
+    иначе доходность к оферте/амортизации считалась бы по частичному платежу.
+    """
+    trimmed = [
+        cf
+        for cf in flows
+        if as_of < cf.date < horizon
+        or (cf.date == horizon and cf.kind == "COUPON")
+    ]
+    trimmed.append(CashFlow(date=horizon, amount=redemption, kind="MATURITY"))
+    return trimmed
+
+
 def compute_bond_yields(
     flows: list[CashFlow],
     clean_price: float,
@@ -140,7 +255,11 @@ def compute_bond_yields(
         simple = (total_future - dirty) / dirty * (DAYS_IN_YEAR / days_left)
 
     effective = solve_effective_yield(future, dirty, as_of)
-    mac, mod = durations(future, effective, as_of, dirty) if effective is not None else (None, None)
+    if effective is not None:
+        mac, mod = durations(future, effective, as_of, dirty)
+        conv = convexity(future, effective, as_of, dirty)
+    else:
+        mac, mod, conv = None, None, None
 
     return BondYields(
         clean_price=clean_price,
@@ -153,6 +272,7 @@ def compute_bond_yields(
         macaulay_duration_years=mac,
         macaulay_duration_days=int(round(mac * DAYS_IN_YEAR)) if mac is not None else None,
         modified_duration=mod,
+        convexity=conv,
         days_to_maturity=days_left,
         maturity_date=maturity_date,
         coupons_per_year=coupons_per_year,
@@ -166,6 +286,19 @@ def price_from_yield(flows: list[CashFlow], rate: float, as_of: date) -> float:
     return npv(rate, flows, as_of)
 
 
+def yield_to_horizon(
+    flows: list[CashFlow],
+    clean_price: float,
+    accrued_interest: float,
+    horizon: date,
+    redemption: float,
+    as_of: date,
+) -> float | None:
+    """Доходность к дате досрочного выкупа (оферта, амортизация)."""
+    trimmed = flows_to_horizon(flows, as_of, horizon, redemption)
+    return solve_effective_yield(trimmed, clean_price + accrued_interest, as_of)
+
+
 def yield_to_offer(
     flows: list[CashFlow],
     clean_price: float,
@@ -175,9 +308,9 @@ def yield_to_offer(
     as_of: date,
 ) -> float | None:
     """Доходность к оферте: поток обрезается датой оферты, в конце — выкуп."""
-    trimmed = [cf for cf in flows if as_of < cf.date <= offer_date]
-    trimmed.append(CashFlow(date=offer_date, amount=offer_price, kind="MATURITY"))
-    return solve_effective_yield(trimmed, clean_price + accrued_interest, as_of)
+    return yield_to_horizon(
+        flows, clean_price, accrued_interest, offer_date, offer_price, as_of
+    )
 
 
 def accrued_interest_estimate(

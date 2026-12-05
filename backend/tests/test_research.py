@@ -120,9 +120,17 @@ class _FakeISS:
                 {"date": today + timedelta(days=365), "value": 1000.0},
             ],
             "offers": [
-                {"date": today + timedelta(days=300), "value": 1000.0, "type": "CALL"},
+                {"date": today + timedelta(days=300), "price": 100.0, "type": "CALL"},
             ],
         }
+
+    async def zcyc(self) -> list[dict]:
+        today = date.today()
+        return [
+            {"tenor": 0.5, "value": 10.0, "date": today},
+            {"tenor": 1.0, "value": 11.0, "date": today},
+            {"tenor": 5.0, "value": 12.0, "date": today},
+        ]
 
 
 def test_bond_section_computes_yields_and_payments():
@@ -147,7 +155,62 @@ def test_bond_section_computes_yields_and_payments():
     assert bond["clean_price_pct"] == pytest.approx(95.0)
     assert bond["dirty_price"] == pytest.approx(960.0)
     assert bond["effective_yield"] is not None and bond["effective_yield"] > 0
+    assert bond["convexity"] is not None and bond["convexity"] > 0
+    assert bond["z_spread"] is not None
+    assert bond["z_spread_date"] == date.today()
+    assert bond["yield_to_offer"] is not None
+    assert bond["oas"] is not None
+    # единственная амортизация совпадает с погашением — это обычный YTM
+    assert bond["yield_to_amortization"] is None
     assert bond["coupons_per_year"] == 2
     assert bond["next_payment_date"] == date.today() + timedelta(days=182)
     kinds = {payment["kind"] for payment in bond["payments"]}
     assert {"COUPON", "MATURITY", "OFFER"} <= kinds
+
+
+class _AmortizingISS:
+    async def bondization(self, secid: str) -> dict:
+        today = date.today()
+        return {
+            "coupons": [
+                {"date": today + timedelta(days=182), "value": 50.0},
+                {"date": today + timedelta(days=365), "value": 50.0},
+            ],
+            "amortizations": [
+                {"date": today + timedelta(days=182), "value": 500.0},
+                {"date": today + timedelta(days=365), "value": 500.0},
+            ],
+            "offers": [],
+        }
+
+    async def zcyc(self) -> list[dict]:
+        today = date.today()
+        return [
+            {"tenor": 0.5, "value": 10.0, "date": today},
+            {"tenor": 1.0, "value": 11.0, "date": today},
+        ]
+
+
+def test_bond_section_adds_yield_to_amortization():
+    asset = SimpleNamespace(
+        id=0,
+        secid="AMORTBOND",
+        asset_class="BOND",
+        face_value=1000.0,
+        initial_face_value=1000.0,
+        coupon_rate=10.0,
+        coupon_period=182,
+        maturity_date=date.today() + timedelta(days=365),
+        offer_date=None,
+    )
+    quote = {"price": 990.0, "accrued_interest": 10.0, "as_of": date.today()}
+
+    bond = asyncio.run(
+        research.build_bond_section(None, asset, quote, 990.0, _AmortizingISS())  # type: ignore[arg-type]
+    )
+
+    assert bond is not None
+    assert bond["amortization_date"] == date.today() + timedelta(days=182)
+    assert bond["yield_to_amortization"] is not None
+    assert bond["yield_to_amortization"] > 0
+    assert bond["oas"] is None

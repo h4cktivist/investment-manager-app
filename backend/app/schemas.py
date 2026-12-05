@@ -205,6 +205,13 @@ class ResearchBond(BaseModel):
     macaulay_duration_years: float | None = None
     duration_days: int | None = None
     modified_duration: float | None = None
+    convexity: float | None = None
+    z_spread: float | None = None
+    z_spread_date: date | None = None
+    yield_to_offer: float | None = None
+    oas: float | None = None
+    yield_to_amortization: float | None = None
+    amortization_date: date | None = None
     days_to_maturity: int | None = None
     maturity_date: date | None = None
     offer_date: date | None = None

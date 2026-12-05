@@ -611,6 +611,50 @@ function BondSection({ bond }: { bond: ResearchBond }) {
         />
       </div>
 
+      <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatTile
+          label="Модифицированная дюрация"
+          value={num(bond.modified_duration, 2)}
+          hint="изменение цены на 1 п.п. доходности"
+        />
+        <StatTile
+          label="Выпуклость"
+          value={num(bond.convexity, 2)}
+          hint="вторая производная цены по доходности"
+        />
+        <StatTile
+          label="Z-Spread"
+          value={pct(bond.z_spread)}
+          hint={
+            bond.z_spread_date
+              ? `к кривой ОФЗ на ${fmtDate(bond.z_spread_date)}`
+              : 'к кривой бескупонной доходности ОФЗ'
+          }
+        />
+        {bond.oas !== null && (
+          <StatTile
+            label="OAS"
+            value={pct(bond.oas)}
+            hint={
+              bond.offer_date
+                ? `к оферте ${fmtDate(bond.offer_date)}`
+                : 'option-adjusted spread'
+            }
+          />
+        )}
+        {bond.yield_to_amortization !== null && (
+          <StatTile
+            label="Доходность к амортизации"
+            value={pct(bond.yield_to_amortization)}
+            hint={
+              bond.amortization_date
+                ? `погашение в ${fmtDate(bond.amortization_date)}`
+                : undefined
+            }
+          />
+        )}
+      </div>
+
       <dl className="mt-4 grid gap-3 border-t border-line pt-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
         <Meta label="Чистая цена">
           {num(bond.clean_price_pct, 2)} % · {rub(bond.clean_price)}
@@ -634,6 +678,9 @@ function BondSection({ bond }: { bond: ResearchBond }) {
           )}
         </Meta>
         <Meta label="Оферта">{bond.offer_date ? fmtDate(bond.offer_date) : '—'}</Meta>
+        {bond.yield_to_offer !== null && (
+          <Meta label="Доходность к оферте">{pct(bond.yield_to_offer)}</Meta>
+        )}
         <Meta label="Ближайшая выплата">
           {bond.next_payment_date ? (
             <>
