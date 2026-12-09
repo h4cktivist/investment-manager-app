@@ -32,6 +32,7 @@ import {
   PAYMENT_LABELS,
   daysWord,
   fmtDate,
+  fmtMonth,
   num,
   pct,
   pctRaw,
@@ -443,7 +444,12 @@ export default function ResearchPage() {
             </p>
           </Card>
 
-          {data.bond && <BondSection bond={data.bond} />}
+          {data.bond && (
+            <>
+              <BondSection bond={data.bond} />
+              <BondCashflowCalculator bond={data.bond} />
+            </>
+          )}
 
           {data.dividends && <DividendsSection dividends={data.dividends} />}
 
@@ -691,47 +697,194 @@ function BondSection({ bond }: { bond: ResearchBond }) {
           )}
         </Meta>
       </dl>
+    </Card>
+  )
+}
 
-      {bond.is_estimate && (
-        <p className="mt-3 text-2xs text-muted">
-          Отметка «оценка» — будущие купоны флоатера ещё не объявлены, они спрогнозированы по
-          последнему известному значению.
-        </p>
-      )}
+/** «1 выплата», «4 выплаты», «11 выплат». */
+function payoutsWord(count: number): string {
+  const abs = count % 100
+  const last = abs % 10
+  if (abs > 10 && abs < 20) return `${count} выплат`
+  if (last === 1) return `${count} выплата`
+  if (last >= 2 && last <= 4) return `${count} выплаты`
+  return `${count} выплат`
+}
 
-      {bond.payments.length > 0 && (
+/**
+ * Калькулятор денежного потока до покупки: во сколько обойдётся вход по
+ * текущей грязной цене и сколько купонов придёт в ближайшие 12 месяцев.
+ *
+ * Цена, НКД и купоны в ответе — на одну бумагу, поэтому всё масштабируется
+ * количеством. Доходность каждого купона — его доля в сумме сделки, а не
+ * годовая ставка.
+ */
+function BondCashflowCalculator({ bond }: { bond: ResearchBond }) {
+  const [quantity, setQuantity] = useState('1')
+  const qty = Math.max(0, Math.floor(Number(quantity) || 0))
+
+  const dirty = bond.dirty_price
+  const clean = bond.clean_price
+  const accrued = bond.accrued_interest
+  const tradeAmount = dirty !== null ? dirty * qty : null
+  const cleanAmount = clean !== null ? clean * qty : null
+  const accruedAmount = accrued !== null ? accrued * qty : null
+  const annualCoupon =
+    bond.annual_coupon !== null ? bond.annual_coupon * qty : null
+  const annualYield =
+    tradeAmount !== null && tradeAmount > 0 && annualCoupon !== null
+      ? annualCoupon / tradeAmount
+      : null
+
+  const calendar = useMemo(
+    () =>
+      [...(bond.coupon_calendar ?? [])].sort((a, b) =>
+        a.date.localeCompare(b.date),
+      ),
+    [bond.coupon_calendar],
+  )
+  const calendarTotal = calendar.reduce(
+    (sum, coupon) => sum + coupon.value * qty,
+    0,
+  )
+
+  const perYear = bond.coupons_per_year
+  const frequency =
+    perYear == null
+      ? '—'
+      : perYear === 1
+        ? '1 раз в год'
+        : perYear >= 2 && perYear <= 4
+          ? `${perYear} раза в год`
+          : `${perYear} раз в год`
+
+  return (
+    <Card
+      title="Калькулятор денежного потока"
+      subtitle="Сумма входа по рыночной цене с НКД и купоны, которые придут в ближайшие 12 месяцев"
+    >
+      <label className="block">
+        <span className="text-2xs uppercase tracking-wide text-muted">
+          Количество облигаций
+        </span>
+        <input
+          type="number"
+          min={1}
+          step={1}
+          inputMode="numeric"
+          value={quantity}
+          onChange={(event) => setQuantity(event.target.value)}
+          onBlur={() => setQuantity(String(Math.max(1, qty)))}
+          className={cx(inputClass, 'mt-1 max-w-[180px]')}
+        />
+      </label>
+
+      <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatTile
+          label="Сумма сделки"
+          value={rub(tradeAmount)}
+          hint={
+            cleanAmount !== null && accruedAmount !== null
+              ? `${rub(cleanAmount)} + НКД ${rub(accruedAmount)}`
+              : 'чистая цена плюс НКД'
+          }
+        />
+        <StatTile
+          label="Купон за 12 месяцев"
+          value={rub(annualCoupon)}
+          hint={calendar.length ? payoutsWord(calendar.length) : 'выплат нет'}
+        />
+        <StatTile
+          label="Доходность к сумме сделки"
+          value={pct(annualYield)}
+          hint="годовой купон ÷ сумма сделки"
+        />
+        <StatTile
+          label="Частота купонов"
+          value={frequency}
+          hint={
+            bond.coupon_period_days
+              ? `каждые ${daysWord(bond.coupon_period_days)}`
+              : undefined
+          }
+        />
+      </div>
+
+      {calendar.length ? (
         <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[420px] text-xs">
+          <table className="w-full min-w-[480px] text-xs">
             <thead>
               <tr className="border-b border-line text-left text-2xs uppercase text-muted">
+                <th className="py-1.5 pr-3 font-medium">Месяц</th>
                 <th className="py-1.5 pr-3 font-medium">Дата</th>
-                <th className="py-1.5 pr-3 font-medium">Событие</th>
-                <th className="py-1.5 text-right font-medium">Выплата</th>
+                <th className="py-1.5 pr-3 text-right font-medium">Купон</th>
+                <th className="py-1.5 text-right font-medium">Доходность</th>
               </tr>
             </thead>
             <tbody>
-              {bond.payments.map((payment, index) => (
-                <tr key={`${payment.date}-${payment.kind}-${index}`} className="border-b border-line/60">
-                  <td className="tnum py-1.5 pr-3 text-ink-2">{fmtDate(payment.date)}</td>
-                  <td className="py-1.5 pr-3">
-                    <span className="inline-flex items-center gap-1.5 text-ink">
-                      {PAYMENT_LABELS[payment.kind] ?? payment.kind}
-                      {payment.is_forecast && <Badge tone="warn">оценка</Badge>}
-                    </span>
-                  </td>
-                  <td className="tnum py-1.5 text-right font-medium text-ink">
-                    {payment.kind === 'OFFER' && !payment.value ? '—' : rub(payment.value)}
-                  </td>
-                </tr>
-              ))}
+              {calendar.map((coupon, index) => {
+                const month = coupon.date.slice(0, 7)
+                const previousMonth =
+                  index > 0 ? calendar[index - 1].date.slice(0, 7) : null
+                const newMonth = month !== previousMonth
+                const couponYield =
+                  dirty !== null && dirty > 0 ? coupon.value / dirty : null
+                return (
+                  <tr
+                    key={`${coupon.date}-${index}`}
+                    className={cx(
+                      'border-b border-line/60',
+                      newMonth && index > 0 && 'border-t border-line',
+                    )}
+                  >
+                    <td className="py-1.5 pr-3 text-ink-2">
+                      {newMonth ? fmtMonth(month) : ''}
+                    </td>
+                    <td className="tnum py-1.5 pr-3 text-ink-2">
+                      {fmtDate(coupon.date)}
+                    </td>
+                    <td className="tnum py-1.5 pr-3 text-right font-medium text-ink">
+                      <span className="inline-flex items-center gap-1.5">
+                        {rub(coupon.value * qty)}
+                        {coupon.is_forecast && <Badge tone="warn">оценка</Badge>}
+                      </span>
+                    </td>
+                    <td className="tnum py-1.5 text-right text-ink">
+                      {pct(couponYield)}
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
+            <tfoot>
+              <tr className="border-t border-line font-semibold text-ink">
+                <td colSpan={2} className="py-1.5 pr-3">
+                  Итого за 12 месяцев
+                </td>
+                <td className="tnum py-1.5 pr-3 text-right">
+                  {rub(calendarTotal)}
+                </td>
+                <td className="tnum py-1.5 text-right">
+                  {tradeAmount !== null && tradeAmount > 0
+                    ? pct(calendarTotal / tradeAmount)
+                    : '—'}
+                </td>
+              </tr>
+            </tfoot>
           </table>
-          <p className="mt-2 text-2xs text-muted">
-            Показаны ближайшие {bond.payments.length} событий. Полный график — на странице
-            «Облигации» после добавления бумаги в портфель.
-          </p>
         </div>
+      ) : (
+        <p className="mt-4 text-xs text-muted">
+          В ближайшие 12 месяцев купонов нет — возможно, это дисконтная бумага
+          или будущие купоны ещё не объявлены.
+        </p>
       )}
+
+      <p className="mt-2 text-2xs text-muted">
+        Сумма сделки — чистая цена плюс НКД на текущий момент. Доходность купона
+        показывает его долю в сумме сделки, а не годовую ставку. При покупке в
+        другой день цена и НКД изменятся.
+      </p>
     </Card>
   )
 }

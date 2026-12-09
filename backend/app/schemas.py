@@ -193,6 +193,12 @@ class ResearchPayment(BaseModel):
     is_forecast: bool = False
 
 
+class ResearchCoupon(BaseModel):
+    date: date
+    value: float
+    is_forecast: bool = False
+
+
 class ResearchBond(BaseModel):
     clean_price: float | None = None
     clean_price_pct: float | None = None
@@ -224,6 +230,7 @@ class ResearchBond(BaseModel):
     total_future_cash: float | None = None
     is_estimate: bool = False
     payments: list[ResearchPayment] = Field(default_factory=list)
+    coupon_calendar: list[ResearchCoupon] = Field(default_factory=list)
 
 
 class ResearchDividend(BaseModel):

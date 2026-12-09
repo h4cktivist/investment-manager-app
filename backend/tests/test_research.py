@@ -115,6 +115,8 @@ class _FakeISS:
             "coupons": [
                 {"date": today + timedelta(days=182), "value": 50.0},
                 {"date": today + timedelta(days=365), "value": 50.0},
+                # за пределами годового окна — в календарь не попадает
+                {"date": today + timedelta(days=500), "value": 50.0},
             ],
             "amortizations": [
                 {"date": today + timedelta(days=365), "value": 1000.0},
@@ -166,6 +168,13 @@ def test_bond_section_computes_yields_and_payments():
     assert bond["next_payment_date"] == date.today() + timedelta(days=182)
     kinds = {payment["kind"] for payment in bond["payments"]}
     assert {"COUPON", "MATURITY", "OFFER"} <= kinds
+    # купонный календарь — только купоны на ближайшие 12 месяцев
+    assert [item["value"] for item in bond["coupon_calendar"]] == [50.0, 50.0]
+    assert [item["date"] for item in bond["coupon_calendar"]] == [
+        date.today() + timedelta(days=182),
+        date.today() + timedelta(days=365),
+    ]
+    assert bond["annual_coupon"] == pytest.approx(100.0)
 
 
 class _AmortizingISS:

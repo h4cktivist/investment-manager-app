@@ -569,7 +569,7 @@ async def build_bond_section(
                 amortization_flows, dirty, today
             )
 
-    payments: list[dict[str, Any]] = []
+    coupon_items: list[dict[str, Any]] = []
     for coupon in coupons:
         if not coupon.get("date") or coupon["date"] <= today:
             continue
@@ -579,14 +579,23 @@ async def build_bond_section(
             value = forecast_value
         if value is None:
             continue
-        payments.append(
+        coupon_items.append(
             {
                 "date": coupon["date"],
-                "kind": PaymentKind.COUPON.value,
                 "value": float(value),
                 "is_forecast": is_forecast,
             }
         )
+
+    # Купонный календарь на ближайшие 12 месяцев — для калькулятора денежного
+    # потока. Окно совпадает с annual_coupon, поэтому сумма календаря равна
+    # годовому купону.
+    calendar_end = today + timedelta(days=365)
+    coupon_calendar = [item for item in coupon_items if item["date"] <= calendar_end]
+
+    payments: list[dict[str, Any]] = [
+        {**item, "kind": PaymentKind.COUPON.value} for item in coupon_items
+    ]
     for amort in amortizations:
         if not amort.get("date") or amort["date"] <= today or not amort.get("value"):
             continue
@@ -650,6 +659,7 @@ async def build_bond_section(
         "total_future_cash": yields.total_future_cash,
         "is_estimate": yields.is_estimate,
         "payments": payments[:12],
+        "coupon_calendar": coupon_calendar,
     }
 
 

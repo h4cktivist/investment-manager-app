@@ -709,6 +709,12 @@ export interface ResearchPayment {
   is_forecast: boolean
 }
 
+export interface ResearchCoupon {
+  date: string
+  value: number
+  is_forecast: boolean
+}
+
 export interface ResearchBond {
   clean_price: number | null
   clean_price_pct: number | null
@@ -742,6 +748,8 @@ export interface ResearchBond {
   total_future_cash: number | null
   is_estimate: boolean
   payments: ResearchPayment[]
+  /** Купоны на ближайшие 12 месяцев, на одну бумагу */
+  coupon_calendar: ResearchCoupon[]
 }
 
 export interface ResearchDividend {
