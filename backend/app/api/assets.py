@@ -18,6 +18,7 @@ from app.schemas import (
     CustomAssetCreate,
 )
 from app.services import ratings as credit_ratings, research
+from app.services.macro import macro_snapshot
 from app.services.market_data import (
     apply_iss_reference,
     is_unresolved,
@@ -181,6 +182,14 @@ async def asset_research(
         except research.InstrumentNotFound:
             raise not_found("Инструмент")
 
+        # инфляция нужна только для реальных доходностей облигаций; макроснимок
+        # кешируется и грузится параллельно с остальными запросами
+        macro_task = (
+            asyncio.create_task(macro_snapshot())
+            if asset.asset_class == AssetClass.BOND.value
+            else None
+        )
+
         quote = await quote_for_date(db, asset, date.today(), iss=iss)
         points = await research.load_price_points(db, asset, iss, days)
         stats = research.compute_stats(points, date.today())
@@ -210,6 +219,11 @@ async def asset_research(
             ),
         )
 
+        inflation = None
+        if macro_task is not None:
+            macro = await macro_task
+            inflation = (macro.get("inflation") or {}).get("value")
+
     return AssetResearchOut(
         secid=asset.secid,
         name=asset.name,
@@ -237,6 +251,7 @@ async def asset_research(
         change_pct=change_pct,
         price_date=quote.get("as_of") or (last_point["date"] if last_point else None),
         price_source=quote.get("source"),
+        inflation=inflation,
         stats=stats,
         bond=bond,
         dividends=dividends,

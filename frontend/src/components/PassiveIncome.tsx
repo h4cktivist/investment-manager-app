@@ -1,5 +1,5 @@
 import type { PassiveIncome } from '../lib/api'
-import { pct, rub, rubShort } from '../lib/format'
+import { pct, pctRaw, realRate, rub, rubShort } from '../lib/format'
 import { seriesColor, useViz } from '../lib/viz'
 import { MonthlyBars, Sparkbar } from './charts'
 import { Badge, Card } from './ui'
@@ -9,9 +9,17 @@ import { Badge, Card } from './ui'
  * Возврат тела долга (амортизации и погашения) сюда не входит — он показан
  * отдельной строкой, иначе доходность выглядела бы кратно выше реальной.
  */
-export default function PassiveIncomeCard({ data }: { data: PassiveIncome }) {
+export default function PassiveIncomeCard({
+  data,
+  inflation,
+}: {
+  data: PassiveIncome
+  /** годовая инфляция в процентах */
+  inflation: number | null
+}) {
   const viz = useViz()
   const hasIncome = data.total > 0
+  const realYield = realRate(data.yield_on_market, inflation)
 
   return (
     <Card
@@ -53,6 +61,15 @@ export default function PassiveIncomeCard({ data }: { data: PassiveIncome }) {
                   term="К вложенной сумме"
                   value={pct(data.yield_on_cost)}
                   hint="то же к себестоимости позиций"
+                />
+                <Metric
+                  term="Реальная доходность"
+                  value={pct(realYield)}
+                  hint={
+                    inflation !== null
+                      ? `по Фишеру при инфляции ${pctRaw(inflation, 1)}`
+                      : 'нужна годовая инфляция'
+                  }
                 />
                 <Metric
                   term="Возврат тела долга"

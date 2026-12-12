@@ -239,7 +239,10 @@ export default function Dashboard() {
         <ReturnComparisonChart points={performance.points} benchmarks={performance.benchmarks} />
       </Card>
 
-      <PassiveIncomeCard data={passive_income} />
+      <PassiveIncomeCard
+        data={passive_income}
+        inflation={macro.inflation?.value ?? null}
+      />
 
       <div className="grid gap-4 xl:grid-cols-3">
         <Card

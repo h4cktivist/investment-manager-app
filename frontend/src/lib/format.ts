@@ -34,6 +34,23 @@ export function pctRaw(value: number | null | undefined, digits = 2): string {
   return `${num4.format(Number(value.toFixed(digits)))} %`
 }
 
+/**
+ * Реальная ставка по уравнению Фишера: (1 + номинальная) / (1 + инфляция) − 1.
+ * Номинальная ставка — доля, инфляция — годовая в процентах.
+ */
+export function realRate(
+  nominal: number | null | undefined,
+  inflationPct: number | null | undefined,
+): number | null {
+  if (nominal === null || nominal === undefined || !Number.isFinite(nominal)) return null
+  if (inflationPct === null || inflationPct === undefined || !Number.isFinite(inflationPct)) {
+    return null
+  }
+  const inflation = inflationPct / 100
+  if (1 + inflation <= 0) return null
+  return (1 + nominal) / (1 + inflation) - 1
+}
+
 const twoDigits = new Intl.NumberFormat('ru-RU', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,

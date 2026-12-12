@@ -223,3 +223,82 @@ def test_bond_section_adds_yield_to_amortization():
     assert bond["yield_to_amortization"] is not None
     assert bond["yield_to_amortization"] > 0
     assert bond["oas"] is None
+
+
+class _NullISS:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+def test_research_passes_inflation_only_for_bonds(monkeypatch):
+    """Реальные доходности считаются на фронте, но инфляцию отдаёт API.
+
+    Для облигаций она берётся из макроблока, для остальных классов макроснимок
+    даже не запрашивается.
+    """
+    from app.api import assets as assets_api
+
+    asset = SimpleNamespace(
+        secid="TESTBOND",
+        name="Тестовая облигация",
+        short_name=None,
+        isin="RU000TEST",
+        asset_class="BOND",
+        currency="RUB",
+        engine="stock",
+        market="bonds",
+        board="TQCB",
+        lot_size=1,
+        is_active=True,
+        is_custom=False,
+        face_value=1000.0,
+        coupon_rate=10.0,
+        maturity_date=None,
+        offer_date=None,
+    )
+    meta = {"in_portfolio": False, "issuer": None, "issuer_inn": None}
+
+    async def fake_resolve(db, q, iss):
+        return asset, meta
+
+    async def fake_quote(db, asset, day, iss=None):
+        return {"price": 100.0, "accrued_interest": 0.0, "as_of": day, "source": "test"}
+
+    async def fake_points(db, asset, iss, days):
+        return []
+
+    async def fake_bond(db, asset, quote, price, iss):
+        return None
+
+    async def fake_dividends(asset, price, iss):
+        return None
+
+    async def fake_ratings(**kwargs):
+        return None
+
+    async def fake_macro():
+        return {"inflation": {"value": 8.4}}
+
+    monkeypatch.setattr(assets_api, "MoexISS", _NullISS)
+    monkeypatch.setattr(assets_api, "quote_for_date", fake_quote)
+    monkeypatch.setattr(assets_api.research, "resolve_instrument", fake_resolve)
+    monkeypatch.setattr(assets_api.research, "load_price_points", fake_points)
+    monkeypatch.setattr(assets_api.research, "build_bond_section", fake_bond)
+    monkeypatch.setattr(assets_api.research, "build_dividends", fake_dividends)
+    monkeypatch.setattr(assets_api.credit_ratings, "fetch_credit_ratings", fake_ratings)
+    monkeypatch.setattr(assets_api, "macro_snapshot", fake_macro)
+
+    bond_out = asyncio.run(assets_api.asset_research(db=None, q="TESTBOND", days=365))
+    assert bond_out.inflation == pytest.approx(8.4)
+
+    async def fail_macro():
+        raise AssertionError("макроснимок не нужен для необлигационных бумаг")
+
+    asset.asset_class = "STOCK"
+    monkeypatch.setattr(assets_api, "macro_snapshot", fail_macro)
+
+    stock_out = asyncio.run(assets_api.asset_research(db=None, q="TESTBOND", days=365))
+    assert stock_out.inflation is None

@@ -29,13 +29,13 @@ import {
 } from '../lib/api'
 import {
   CLASS_LABELS,
-  PAYMENT_LABELS,
   daysWord,
   fmtDate,
   fmtMonth,
   num,
   pct,
   pctRaw,
+  realRate,
   rub,
   rubShort,
 } from '../lib/format'
@@ -446,8 +446,8 @@ export default function ResearchPage() {
 
           {data.bond && (
             <>
-              <BondSection bond={data.bond} />
-              <BondCashflowCalculator bond={data.bond} />
+              <BondSection bond={data.bond} inflation={data.inflation} />
+              <BondCashflowCalculator bond={data.bond} inflation={data.inflation} />
             </>
           )}
 
@@ -584,27 +584,69 @@ function ratingTone(rating: string): 'good' | 'warn' | 'bad' | 'neutral' {
   return 'neutral'
 }
 
-function BondSection({ bond }: { bond: ResearchBond }) {
+/** Небольшая строка реальной доходности под номинальным значением. */
+function RealRateLine({
+  nominal,
+  inflation,
+}: {
+  nominal: number | null
+  inflation: number | null
+}) {
+  const real = realRate(nominal, inflation)
+  if (real === null) return null
+  return (
+    <span className="block font-medium text-ink-2">реальная {pct(real)}</span>
+  )
+}
+
+function BondSection({
+  bond,
+  inflation,
+}: {
+  bond: ResearchBond
+  inflation: number | null
+}) {
   return (
     <Card
       title="Параметры облигации"
-      subtitle="Доходности годовые, считаются от грязной цены — чистая цена плюс НКД"
+      subtitle={
+        inflation !== null
+          ? `Доходности годовые, считаются от грязной цены — чистая цена плюс НКД · реальные — по Фишеру при инфляции ${pctRaw(inflation, 1)}`
+          : 'Доходности годовые, считаются от грязной цены — чистая цена плюс НКД'
+      }
     >
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatTile
           label="Эффективная доходность"
           value={pct(bond.effective_yield)}
-          hint="к погашению, с реинвестированием купонов"
+          hint={
+            <>
+              <RealRateLine nominal={bond.effective_yield} inflation={inflation} />
+              <span className="mt-0.5 block">
+                к погашению, с реинвестированием купонов
+              </span>
+            </>
+          }
         />
         <StatTile
           label="Текущая доходность"
           value={pct(bond.current_yield)}
-          hint="годовой купон к чистой цене"
+          hint={
+            <>
+              <RealRateLine nominal={bond.current_yield} inflation={inflation} />
+              <span className="mt-0.5 block">годовой купон к чистой цене</span>
+            </>
+          }
         />
         <StatTile
           label="Простая доходность"
           value={pct(bond.simple_yield)}
-          hint="к погашению, без реинвестирования"
+          hint={
+            <>
+              <RealRateLine nominal={bond.simple_yield} inflation={inflation} />
+              <span className="mt-0.5 block">к погашению, без реинвестирования</span>
+            </>
+          }
         />
         <StatTile
           label="Дюрация Маколея"
@@ -653,9 +695,17 @@ function BondSection({ bond }: { bond: ResearchBond }) {
             label="Доходность к амортизации"
             value={pct(bond.yield_to_amortization)}
             hint={
-              bond.amortization_date
-                ? `погашение в ${fmtDate(bond.amortization_date)}`
-                : undefined
+              <>
+                <RealRateLine
+                  nominal={bond.yield_to_amortization}
+                  inflation={inflation}
+                />
+                {bond.amortization_date && (
+                  <span className="mt-0.5 block">
+                    погашение в {fmtDate(bond.amortization_date)}
+                  </span>
+                )}
+              </>
             }
           />
         )}
@@ -685,7 +735,10 @@ function BondSection({ bond }: { bond: ResearchBond }) {
         </Meta>
         <Meta label="Оферта">{bond.offer_date ? fmtDate(bond.offer_date) : '—'}</Meta>
         {bond.yield_to_offer !== null && (
-          <Meta label="Доходность к оферте">{pct(bond.yield_to_offer)}</Meta>
+          <Meta label="Доходность к оферте">
+            {pct(bond.yield_to_offer)}
+            <RealRateLine nominal={bond.yield_to_offer} inflation={inflation} />
+          </Meta>
         )}
         <Meta label="Ближайшая выплата">
           {bond.next_payment_date ? (
@@ -719,7 +772,13 @@ function payoutsWord(count: number): string {
  * количеством. Доходность каждого купона — его доля в сумме сделки, а не
  * годовая ставка.
  */
-function BondCashflowCalculator({ bond }: { bond: ResearchBond }) {
+function BondCashflowCalculator({
+  bond,
+  inflation,
+}: {
+  bond: ResearchBond
+  inflation: number | null
+}) {
   const [quantity, setQuantity] = useState('1')
   const qty = Math.max(0, Math.floor(Number(quantity) || 0))
 
@@ -797,7 +856,12 @@ function BondCashflowCalculator({ bond }: { bond: ResearchBond }) {
         <StatTile
           label="Доходность к сумме сделки"
           value={pct(annualYield)}
-          hint="годовой купон ÷ сумма сделки"
+          hint={
+            <>
+              <RealRateLine nominal={annualYield} inflation={inflation} />
+              <span className="mt-0.5 block">годовой купон ÷ сумма сделки</span>
+            </>
+          }
         />
         <StatTile
           label="Частота купонов"

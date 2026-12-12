@@ -294,6 +294,8 @@ class AssetResearchOut(BaseModel):
     change_pct: float | None = None
     price_date: date | None = None
     price_source: str | None = None
+    # Годовая инфляция, % — для реальных доходностей по Фишеру
+    inflation: float | None = None
     stats: ResearchStats = Field(default_factory=ResearchStats)
     bond: ResearchBond | None = None
     dividends: ResearchDividends | None = None

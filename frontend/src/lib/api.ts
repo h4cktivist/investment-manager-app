@@ -815,6 +815,8 @@ export interface AssetResearch {
   change_pct: number | null
   price_date: string | null
   price_source: string | null
+  /** Годовая инфляция, % */
+  inflation: number | null
   stats: ResearchStats
   bond: ResearchBond | null
   dividends: ResearchDividends | null
