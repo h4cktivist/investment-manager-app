@@ -113,6 +113,18 @@ def durations(
     return macaulay, modified
 
 
+def dv01(
+    modified_duration: float | None, dirty_price: float | None, quantity: float = 1.0
+) -> float | None:
+    """Изменение стоимости при сдвиге доходности на 1 б.п. (0,01 п.п.).
+
+    ``dirty_price`` — грязная цена одной бумаги, ``quantity`` — число бумаг.
+    """
+    if modified_duration is None or dirty_price is None or dirty_price <= EPS:
+        return None
+    return modified_duration * dirty_price * 1e-4 * quantity
+
+
 def convexity(
     flows: list[CashFlow], rate: float, as_of: date, dirty_price: float
 ) -> float | None:
@@ -334,6 +346,8 @@ def portfolio_bond_summary(items: list[tuple[BondYields, float]]) -> dict:
             "weighted_current_yield": None,
             "weighted_duration_years": None,
             "weighted_duration_days": None,
+            "weighted_modified_duration": None,
+            "dv01": None,
             "positions": 0,
         }
 
@@ -349,12 +363,16 @@ def portfolio_bond_summary(items: list[tuple[BondYields, float]]) -> dict:
         return acc / weight if weight > EPS else None
 
     dur = weighted(lambda y: y.macaulay_duration_years)
+    mod = weighted(lambda y: y.modified_duration)
     return {
         "market_value": total_weight,
         "weighted_effective_yield": weighted(lambda y: y.effective_yield),
         "weighted_current_yield": weighted(lambda y: y.current_yield),
         "weighted_duration_years": dur,
         "weighted_duration_days": int(round(dur * DAYS_IN_YEAR)) if dur is not None else None,
+        "weighted_modified_duration": mod,
+        # DV01 портфеля = модифицированная дюрация × стоимость × 1 б.п.
+        "dv01": dv01(mod, total_weight),
         "positions": len([1 for _, w in items if w > 0]),
     }
 

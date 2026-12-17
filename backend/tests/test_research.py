@@ -157,6 +157,9 @@ def test_bond_section_computes_yields_and_payments():
     assert bond["clean_price_pct"] == pytest.approx(95.0)
     assert bond["dirty_price"] == pytest.approx(960.0)
     assert bond["effective_yield"] is not None and bond["effective_yield"] > 0
+    assert bond["dv01"] == pytest.approx(
+        bond["modified_duration"] * bond["dirty_price"] * 1e-4
+    )
     assert bond["convexity"] is not None and bond["convexity"] > 0
     assert bond["z_spread"] is not None
     assert bond["z_spread_date"] == date.today()

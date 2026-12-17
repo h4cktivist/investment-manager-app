@@ -211,6 +211,8 @@ class ResearchBond(BaseModel):
     macaulay_duration_years: float | None = None
     duration_days: int | None = None
     modified_duration: float | None = None
+    # Изменение цены одной бумаги при сдвиге доходности на 1 б.п., ₽
+    dv01: float | None = None
     convexity: float | None = None
     z_spread: float | None = None
     z_spread_date: date | None = None

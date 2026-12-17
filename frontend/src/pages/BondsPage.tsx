@@ -62,9 +62,24 @@ export default function BondsPage() {
             <StatTile label="Текущая доходность" value={pct(s.weighted_current_yield)} hint="купоны за год к цене" />
             <StatTile
               label="Дюрация портфеля"
-              value={s.weighted_duration_days ? daysWord(s.weighted_duration_days) : '—'}
+              value={
+                s.weighted_duration_years !== null
+                  ? `${num(s.weighted_duration_years, 2)} г.`
+                  : '—'
+              }
               hint={
-                s.weighted_duration_years ? `${num(s.weighted_duration_years, 2)} года` : undefined
+                <>
+                  {s.weighted_modified_duration !== null && (
+                    <span className="block">
+                      мод. {num(s.weighted_modified_duration, 2)}
+                    </span>
+                  )}
+                  {s.dv01 !== null && (
+                    <span className="mt-0.5 block">
+                      DV01 {rub(s.dv01, 0)} на 1 б.п.
+                    </span>
+                  )}
+                </>
               }
             />
           </div>
@@ -125,6 +140,10 @@ export default function BondsPage() {
               <Definition term="Дюрация Маколея">
                 Средневзвешенный срок возврата вложенных денег. Чем больше, тем сильнее цена
                 отреагирует на изменение ставок.
+              </Definition>
+              <Definition term="Модифицированная дюрация и DV01">
+                Модифицированная дюрация — изменение цены в процентах на 1 п.п. доходности.
+                DV01 — то же изменение в рублях на 1 базисный пункт (0,01 п.п.).
               </Definition>
             </dl>
             {hasEstimates && (

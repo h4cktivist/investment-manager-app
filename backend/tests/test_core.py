@@ -517,6 +517,20 @@ def test_duration_is_shorter_than_maturity_and_below_it_for_coupon_bond():
     assert y.modified_duration < y.macaulay_duration_years
 
 
+def test_portfolio_summary_weights_modified_duration_and_dv01():
+    flows = _annual_bond(3, 100)
+    y = bond_math.compute_bond_yields(
+        flows, clean_price=1000, accrued_interest=0, face_value=1000,
+        as_of=date(2026, 1, 1), maturity_date=date(2028, 12, 31), coupons_per_year=1,
+    )
+    summary = bond_math.portfolio_bond_summary([(y, 100_000.0)])
+
+    assert summary["weighted_modified_duration"] == pytest.approx(y.modified_duration)
+    assert summary["dv01"] == pytest.approx(y.modified_duration * 100_000.0 * 1e-4)
+    assert bond_math.dv01(None, 1000.0) is None
+    assert bond_math.portfolio_bond_summary([])["dv01"] is None
+
+
 def test_zero_coupon_duration_equals_maturity():
     flows = [bond_math.CashFlow(date(2029, 1, 1), 1000, "MATURITY")]
     y = bond_math.compute_bond_yields(

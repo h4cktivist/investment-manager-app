@@ -663,7 +663,16 @@ function BondSection({
         <StatTile
           label="Модифицированная дюрация"
           value={num(bond.modified_duration, 2)}
-          hint="изменение цены на 1 п.п. доходности"
+          hint={
+            <>
+              <span className="block">изменение цены на 1 п.п. доходности</span>
+              {bond.dv01 !== null && (
+                <span className="mt-0.5 block">
+                  DV01 {rub(bond.dv01, 2)} на 1 б.п.
+                </span>
+              )}
+            </>
+          }
         />
         <StatTile
           label="Выпуклость"

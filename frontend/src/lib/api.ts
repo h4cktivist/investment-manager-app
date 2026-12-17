@@ -453,6 +453,9 @@ export interface BondsResponse {
     weighted_current_yield: number | null
     weighted_duration_years: number | null
     weighted_duration_days: number | null
+    weighted_modified_duration: number | null
+    /** изменение стоимости портфеля при сдвиге доходности на 1 б.п., ₽ */
+    dv01: number | null
     positions: number
   }
 }
@@ -727,6 +730,8 @@ export interface ResearchBond {
   macaulay_duration_years: number | null
   duration_days: number | null
   modified_duration: number | null
+  /** изменение цены одной бумаги при сдвиге доходности на 1 б.п., ₽ */
+  dv01: number | null
   convexity: number | null
   /** Z-спред к кривой бескупонной доходности ОФЗ */
   z_spread: number | null

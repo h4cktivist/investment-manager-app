@@ -640,6 +640,9 @@ async def build_bond_section(
         "macaulay_duration_years": bond_math.sanitize(yields.macaulay_duration_years),
         "duration_days": yields.macaulay_duration_days,
         "modified_duration": bond_math.sanitize(yields.modified_duration),
+        "dv01": bond_math.sanitize(
+            bond_math.dv01(yields.modified_duration, (clean + accrued) if clean else None)
+        ),
         "convexity": bond_math.sanitize(yields.convexity),
         "z_spread": bond_math.sanitize(spread),
         "z_spread_date": curve_date,
